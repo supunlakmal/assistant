@@ -1,0 +1,42 @@
+import asyncio
+from collections.abc import AsyncIterator
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+app = FastAPI(title="Assistant API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:8501"],  # Streamlit default
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+async def _demo_events() -> AsyncIterator[str]:
+    for i in range(1, 6):
+        yield f"data: tick {i}\n\n"
+        await asyncio.sleep(0.5)
+    yield "event: done\ndata: [DONE]\n\n"
+
+
+@app.get("/stream")
+async def stream() -> StreamingResponse:
+    """Demo SSE endpoint; replace with the real chat stream later."""
+    return StreamingResponse(
+        _demo_events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+if __name__ == "__main__":
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
