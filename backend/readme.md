@@ -149,3 +149,17 @@ python scripts/ingest.py --stats     # record counts per namespace
   `text`, for citations.
 - Pinecone errors or a search slower than `SEARCH_TIMEOUT_SECONDS` → 503 with a
   safe message. Only the query length is logged, not its text.
+
+## Enterprise data (MCP)
+
+`app/mcp_client.py` calls the MCP server in `../mcp_server` (start it first, see
+its readme). `MCP_SERVER_URL` and `MCP_API_TOKEN` are in `.env`; the token must
+match `mcp_server/.env`.
+
+- `GET /mcp/tools`: the tools the MCP server offers, with input schemas.
+- `POST /mcp/tools/{name}` with JSON arguments, e.g. `POST /mcp/tools/get_service`
+  `{"name": "payment-switch"}`.
+
+Both need the `mcp` permission (analyst, admin) and count against the rate limit.
+Errors: MCP server down, unreachable or rejecting the token → 502; slower than
+`MCP_TIMEOUT_SECONDS` → 504; bad tool input → 400 with the tool's message.

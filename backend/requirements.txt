@@ -3,3 +3,4 @@ uvicorn[standard]>=0.30
 pyjwt>=2.9
 python-dotenv>=1.0
 pinecone>=7.0
+mcp>=1.9,<2

@@ -42,3 +42,8 @@ PINECONE_DENSE_DIMENSION = int(os.getenv("PINECONE_DENSE_DIMENSION", "1024"))
 # only) and the time budget for one search before it fails with a 503.
 SEARCH_DEFAULT_ALPHA = float(os.getenv("SEARCH_DEFAULT_ALPHA", "0.7"))
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "10"))
+
+# MCP enterprise-data server. The token is a shared secret with mcp_server/.env.
+MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://127.0.0.1:8100/mcp")
+MCP_API_TOKEN = os.getenv("MCP_API_TOKEN") or None
+MCP_TIMEOUT_SECONDS = float(os.getenv("MCP_TIMEOUT_SECONDS", "10"))

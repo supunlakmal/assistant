@@ -16,6 +16,7 @@ from app.rate_limit import rate_limited
 from app.rate_limit import router as rate_limit_router
 from app.rbac import Permission
 from app.screens import router as screens_router
+from app.mcp_client import router as mcp_router
 from app.search import router as search_router
 
 setup_logging(LOG_LEVEL, LOG_FORMAT)
@@ -34,6 +35,7 @@ app.add_middleware(
 app.add_middleware(RequestContextMiddleware)
 app.include_router(auth_router)
 app.include_router(search_router)
+app.include_router(mcp_router)
 app.include_router(screens_router)
 app.include_router(rate_limit_router)
 

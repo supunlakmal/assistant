@@ -1,6 +1,7 @@
 # assistant
 
-Enterprise AI assistant: a FastAPI backend (`backend/`) and a Streamlit chat UI (`frontend/`).
+Enterprise AI assistant: a FastAPI backend (`backend/`), a Streamlit chat UI (`frontend/`)
+and an MCP enterprise-data server (`mcp_server/`).
 See each folder's readme for setup. Mock bank documents for the knowledge base are in `data/` (see `data/README.md`).
 
 ## Demo users
