@@ -107,3 +107,25 @@ Look at the output:
 python scripts/show_chunks.py               # summary: 32 documents -> 138 chunks
 python scripts/show_chunks.py RB-004        # full chunks + metadata for one document
 ```
+
+## Vector store (Pinecone)
+
+Set `PINECONE_API_KEY` in `.env` (other `PINECONE_*` settings have defaults), then:
+
+```powershell
+python scripts/ingest.py --dry-run   # chunks per namespace, no Pinecone calls
+python scripts/ingest.py             # create the index if needed, upload, prune stale records
+python scripts/ingest.py --stats     # record counts per namespace
+```
+
+- **One serverless index** (`bank-knowledge`, `dotproduct` metric) holds a dense
+  vector (`llama-text-embed-v2`, meaning) and a sparse vector
+  (`pinecone-sparse-english-v0`, keywords) for every chunk. Both are made by
+  Pinecone's hosted inference, so no other embedding key is needed.
+- **Namespaces = departments** (`payments`, `digital_banking`, `infrastructure`, ...).
+- **Metadata** = chunk metadata + `text` (for citations) + `created_date_num`
+  (`20260822`, because range filters like `$gte` need numbers).
+- **Re-runnable:** ids are stable chunk ids, so re-running overwrites; records no
+  longer produced (renamed section, deleted document) are deleted.
+- Any Pinecone failure becomes `VectorStoreUnavailableError` (503 with a safe message;
+  details go to the log only).

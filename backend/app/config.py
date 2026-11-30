@@ -27,3 +27,13 @@ LOG_FORMAT = os.getenv("LOG_FORMAT", "json")
 DOCUMENTS_DIR = Path(
     os.getenv("DOCUMENTS_DIR", Path(__file__).resolve().parents[2] / "data" / "documents")
 )
+
+# Pinecone vector store. The key is optional at import time so the API and tests
+# run without it; code that needs Pinecone raises a clear error instead.
+PINECONE_API_KEY = os.getenv("PINECONE_API_KEY") or None
+PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "bank-knowledge")
+PINECONE_CLOUD = os.getenv("PINECONE_CLOUD", "aws")
+PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1")
+PINECONE_DENSE_MODEL = os.getenv("PINECONE_DENSE_MODEL", "llama-text-embed-v2")
+PINECONE_SPARSE_MODEL = os.getenv("PINECONE_SPARSE_MODEL", "pinecone-sparse-english-v0")
+PINECONE_DENSE_DIMENSION = int(os.getenv("PINECONE_DENSE_DIMENSION", "1024"))
