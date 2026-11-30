@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import streamlit as st
 
-BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
 SESSION_EXPIRED = "Your session has expired. Please sign in again."
 
 
@@ -75,6 +75,12 @@ def get(path: str) -> tuple[int, Any]:
     return resp.status_code, resp.json()
 
 
+def rate_limit_status() -> dict | None:
+    """The user's remaining requests (reading it doesn't use one up)."""
+    status, body = get("/auth/rate-limit")
+    return body if status == 200 else None
+
+
 def sse_stream(path: str) -> Iterator[str]:
     """Yield the `data:` payloads of an SSE stream until a [DONE] message."""
     with httpx.stream(
@@ -104,5 +110,7 @@ def show_screen_data(path: str) -> None:
                 st.json(value)
     elif status == 403:
         st.error(f"⛔ Backend refused `GET {path}`: {body.get('detail')}")
+    elif status == 429:
+        st.warning(f"⏳ {body.get('detail')}")
     else:
         st.error(f"Request failed ({status}): {body.get('detail')}")

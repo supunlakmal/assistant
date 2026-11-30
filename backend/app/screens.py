@@ -1,13 +1,15 @@
 """Placeholder endpoints behind each role-gated frontend screen.
 
 Each endpoint returns static dummy data and is protected by the same
-`require_permission` check the real features will use, so the frontend can
+permission check + per-user rate limit (`rate_limited`) the real features will
+use, so the frontend can
 demonstrate that access is enforced server-side, not just hidden in the UI.
 The real search / analytics / MCP / admin features will replace these bodies.
 """
 from fastapi import APIRouter, Depends
 
-from app.auth import User, require_permission
+from app.auth import User
+from app.rate_limit import rate_limited
 from app.rbac import ROLE_PERMISSIONS, Permission
 from app.users import USERS
 
@@ -15,7 +17,7 @@ router = APIRouter(prefix="/screens", tags=["screens (placeholder)"])
 
 
 @router.get("/search")
-async def search_screen(user: User = Depends(require_permission(Permission.SEARCH))) -> dict:
+async def search_screen(user: User = Depends(rate_limited(Permission.SEARCH))) -> dict:
     return {
         "feature": "Knowledge search (hybrid dense + BM25 over Pinecone)",
         "sample_results": [
@@ -30,7 +32,7 @@ async def search_screen(user: User = Depends(require_permission(Permission.SEARC
 
 
 @router.get("/analytics")
-async def analytics_screen(user: User = Depends(require_permission(Permission.ANALYTICS))) -> dict:
+async def analytics_screen(user: User = Depends(rate_limited(Permission.ANALYTICS))) -> dict:
     return {
         "feature": "Python analysis tool over retrieved data",
         "sample_metrics": {
@@ -43,7 +45,7 @@ async def analytics_screen(user: User = Depends(require_permission(Permission.AN
 
 
 @router.get("/mcp")
-async def mcp_screen(user: User = Depends(require_permission(Permission.MCP))) -> dict:
+async def mcp_screen(user: User = Depends(rate_limited(Permission.MCP))) -> dict:
     return {
         "feature": "MCP server with enterprise data (directory, services, incidents)",
         "sample_employee": {"name": "Nimal Perera", "team": "Payments Platform",
@@ -54,7 +56,7 @@ async def mcp_screen(user: User = Depends(require_permission(Permission.MCP))) -
 
 
 @router.get("/admin")
-async def admin_screen(user: User = Depends(require_permission(Permission.ADMIN))) -> dict:
+async def admin_screen(user: User = Depends(rate_limited(Permission.ADMIN))) -> dict:
     return {
         "feature": "Administrative tools (users, re-indexing, rate limits)",
         "users": [

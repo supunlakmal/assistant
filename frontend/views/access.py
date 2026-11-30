@@ -24,6 +24,8 @@ for screen, permission in [("search", "search"), ("analytics", "analytics"),
         result = "✅ allowed (200)"
     elif status == 403:
         result = "⛔ forbidden (403)"
+    elif status == 429:
+        result = "⏳ rate limited (429)"
     else:
         result = f"⚠️ error ({status})"
     rows.append({"endpoint": f"GET {path}", "needs permission": permission, "backend response": result})

@@ -20,7 +20,8 @@ streamlit run app.py
 ```
 
 Opens at http://localhost:8501. The backend address defaults to
-`http://localhost:8000`; override it with the `BACKEND_URL` environment variable
+`http://127.0.0.1:8000` (not `localhost`: on Windows that tries IPv6 first and
+adds ~2 s per request); override it with the `BACKEND_URL` environment variable
 (e.g. `$env:BACKEND_URL = "http://backend:8000"` for Docker).
 
 ## Screens by role

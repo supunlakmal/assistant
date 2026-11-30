@@ -38,6 +38,11 @@ def user_sidebar() -> None:
     with st.sidebar:
         st.write(f"Signed in as **{user['name']}** · `{user['role']}`")
         st.caption(user["email"])
+        if limit := api.rate_limit_status():
+            st.caption(
+                f"Requests left: {limit['remaining']} / {limit['capacity']} "
+                f"(+{limit['refill_per_minute']:g}/min)"
+            )
         if st.button("Log out"):
             api.logout()
             st.rerun()
