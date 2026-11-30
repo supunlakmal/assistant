@@ -9,7 +9,10 @@ cd backend
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+copy .env.example .env   # then set JWT_SECRET (see the comment in the file)
 ```
+
+`.env` holds secrets and is gitignored — never commit it.
 
 ## Run
 

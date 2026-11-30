@@ -2,9 +2,12 @@ import asyncio
 from collections.abc import AsyncIterator
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+
+from app.auth import User, current_user
+from app.auth import router as auth_router
 
 app = FastAPI(title="Assistant API")
 
@@ -14,6 +17,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router)
 
 
 @app.get("/health")
@@ -29,7 +33,7 @@ async def _demo_events() -> AsyncIterator[str]:
 
 
 @app.get("/stream")
-async def stream() -> StreamingResponse:
+async def stream(user: User = Depends(current_user)) -> StreamingResponse:
     """Demo SSE endpoint; replace with the real chat stream later."""
     return StreamingResponse(
         _demo_events(),
