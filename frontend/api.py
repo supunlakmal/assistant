@@ -75,6 +75,18 @@ def get(path: str) -> tuple[int, Any]:
     return resp.status_code, resp.json()
 
 
+def post(path: str, payload: dict, timeout: float = 30) -> tuple[int, Any]:
+    """POST JSON to an authenticated endpoint; same conventions as `get`."""
+    try:
+        resp = httpx.post(f"{BACKEND_URL}{path}", json=payload, headers=auth_headers(), timeout=timeout)
+    except httpx.HTTPError as exc:
+        return 0, {"detail": f"Backend unreachable: {exc}"}
+    if resp.status_code == 401:
+        logout(SESSION_EXPIRED)
+        st.rerun()
+    return resp.status_code, resp.json()
+
+
 def rate_limit_status() -> dict | None:
     """The user's remaining requests (reading it doesn't use one up)."""
     status, body = get("/auth/rate-limit")

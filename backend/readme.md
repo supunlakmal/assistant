@@ -129,3 +129,23 @@ python scripts/ingest.py --stats     # record counts per namespace
   longer produced (renamed section, deleted document) are deleted.
 - Any Pinecone failure becomes `VectorStoreUnavailableError` (503 with a safe message;
   details go to the log only).
+
+## Knowledge search
+
+`POST /search` (permission `search`, rate-limited), implemented in `app/search.py`:
+
+```json
+{"query": "connection pool full", "top_k": 5, "alpha": 0.7,
+ "document_types": ["runbook"], "departments": ["payments"], "created_after": "2025-11-30"}
+```
+
+- **Hybrid:** the query gets a dense and a sparse embedding, weighted
+  `dense * alpha`, `sparse * (1 - alpha)` (1 = meaning only, 0 = keywords only).
+- All department namespaces are queried in parallel and merged by score.
+- **Access by role**, always added to the Pinecone filter on the server
+  (`rbac.ROLE_ACCESS_LEVELS`): viewer sees `public` + `internal`; analyst and admin
+  also see `confidential`. The request can't change it.
+- Each result has `doc_id`, `section`, `title`, `source_path`, `score` and the chunk
+  `text`, for citations.
+- Pinecone errors or a search slower than `SEARCH_TIMEOUT_SECONDS` → 503 with a
+  safe message. Only the query length is logged, not its text.

@@ -35,3 +35,13 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
 
 def has_permission(role: Role, permission: Permission) -> bool:
     return permission in ROLE_PERMISSIONS[role]
+
+
+# Which document access levels each role may retrieve (knowledge search, and
+# later the agents' retrieval tool). Enforced as a vector-store filter on the
+# server, so it applies however the search is triggered.
+ROLE_ACCESS_LEVELS: dict[Role, tuple[str, ...]] = {
+    Role.VIEWER: ("public", "internal"),
+    Role.ANALYST: ("public", "internal", "confidential"),
+    Role.ADMIN: ("public", "internal", "confidential"),
+}

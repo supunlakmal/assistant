@@ -37,3 +37,8 @@ PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1")
 PINECONE_DENSE_MODEL = os.getenv("PINECONE_DENSE_MODEL", "llama-text-embed-v2")
 PINECONE_SPARSE_MODEL = os.getenv("PINECONE_SPARSE_MODEL", "pinecone-sparse-english-v0")
 PINECONE_DENSE_DIMENSION = int(os.getenv("PINECONE_DENSE_DIMENSION", "1024"))
+
+# Knowledge search: default dense/sparse balance (1 = meaning only, 0 = keywords
+# only) and the time budget for one search before it fails with a 503.
+SEARCH_DEFAULT_ALPHA = float(os.getenv("SEARCH_DEFAULT_ALPHA", "0.7"))
+SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "10"))

@@ -18,17 +18,8 @@ router = APIRouter(prefix="/screens", tags=["screens (placeholder)"])
 
 @router.get("/search")
 async def search_screen(user: User = Depends(rate_limited(Permission.SEARCH))) -> dict:
-    return {
-        "feature": "Knowledge search (hybrid dense + BM25 over Pinecone)",
-        "sample_results": [
-            {"title": "INC-2025-014: Card payment gateway timeout", "document_type": "incident",
-             "department": "payments", "score": 0.91},
-            {"title": "Runbook: Restarting the payment switch", "document_type": "runbook",
-             "department": "payments", "score": 0.84},
-            {"title": "Policy: Customer data retention", "document_type": "policy",
-             "department": "compliance", "score": 0.77},
-        ],
-    }
+    """Access probe for the My Access page. The real search is POST /search."""
+    return {"feature": "Knowledge search is live at POST /search"}
 
 
 @router.get("/analytics")

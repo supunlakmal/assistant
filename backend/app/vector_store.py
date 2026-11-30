@@ -153,6 +153,20 @@ def _prune_namespace(index, namespace: str, keep: set[str]) -> int:
     return len(stale)
 
 
+_cached: tuple[Any, Any] | None = None  # (client, index), reused across requests
+
+
+def get_client_and_index() -> tuple[Any, Any]:
+    """Client and index handle for serving queries (created once, then reused).
+    Unlike `ensure_index`, it never creates the index: run scripts/ingest.py first."""
+    global _cached
+    if _cached is None:
+        pc = get_client()
+        with pinecone_errors("open_index"):
+            _cached = (pc, pc.Index(config.PINECONE_INDEX_NAME))
+    return _cached
+
+
 def index_stats() -> dict[str, int]:
     """Record count per namespace."""
     pc = get_client()
