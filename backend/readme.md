@@ -53,3 +53,37 @@ worker. Several workers or replicas would need a shared store such as Redis.
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+## Logging & errors
+
+**Structured logs** (`app/logging_config.py`): every line is one JSON object with
+`ts`, `level`, `logger`, `event`, `request_id`, `user`, plus event-specific fields.
+`request_id` and `user` come from context variables, so any code in the app logs
+them without passing them around. Set `LOG_FORMAT=text` in `.env` for readable
+lines during development.
+
+```json
+{"level": "WARNING", "logger": "app.auth", "event": "permission_denied", "request_id": "fbb25593b92b4b6f", "user": "viewer@assistant.example", "role": "viewer", "permission": "admin"}
+```
+
+Audit events: `login_succeeded`, `login_failed` (email only, never the password),
+`permission_denied`, `rate_limited`, and one `request` line per call (method,
+path, status, `duration_ms`).
+
+**Request ids** (`app/middleware.py`): each response has an `X-Request-ID`
+header. A caller-supplied id is reused if it's short and plain, otherwise a new
+one is generated.
+
+**Error responses** (`app/errors.py`) always look like this:
+
+```json
+{"detail": "Role 'viewer' lacks permission 'admin'", "request_id": "fbb25593b92b4b6f"}
+```
+
+- An unexpected exception is logged with its traceback, and the client gets a
+  generic 500 message. Internal details never reach users.
+- Dependency failures raise an `AppError` subclass. The user sees its safe
+  `public_message`, and `internal_detail` goes to the log only:
+  `LLMUnavailableError` (503), `VectorStoreUnavailableError` (503),
+  `MCPUnavailableError` (502), `ToolTimeoutError` (504).
+- Invalid request bodies return 422 with an `errors` list of `{field, message}`.

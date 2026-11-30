@@ -109,8 +109,18 @@ def show_screen_data(path: str) -> None:
             else:
                 st.json(value)
     elif status == 403:
-        st.error(f"⛔ Backend refused `GET {path}`: {body.get('detail')}")
+        st.error(f"⛔ Backend refused `GET {path}`: {describe_error(body)}")
     elif status == 429:
-        st.warning(f"⏳ {body.get('detail')}")
+        st.warning(f"⏳ {describe_error(body)}")
     else:
-        st.error(f"Request failed ({status}): {body.get('detail')}")
+        st.error(f"Request failed ({status}): {describe_error(body)}")
+
+
+def describe_error(body: Any) -> str:
+    """Backend error message plus its reference id, which matches the server logs."""
+    if not isinstance(body, dict):
+        return str(body)
+    message = str(body.get("detail", "Unknown error"))
+    if ref := body.get("request_id"):
+        message += f" (ref: {ref})"
+    return message

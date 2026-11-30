@@ -9,9 +9,10 @@ Trade-off: buckets live in process memory. That is correct for a single uvicorn
 worker; with several workers or replicas each would keep its own buckets, so a
 shared store (e.g. Redis) would be needed.
 """
+import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -52,8 +53,9 @@ class TokenBucket:
 class RateLimiter:
     """Holds one bucket per user key.
 
-    No lock is needed: `try_consume` never awaits, so on a single asyncio event
-    loop two requests cannot interleave between the check and the decrement.
+    No lock is needed: `try_consume` never awaits and is only called from async
+    dependencies (which run on the event loop, not in FastAPI's thread pool), so
+    two requests cannot interleave between the check and the decrement.
     """
 
     def __init__(
@@ -81,6 +83,7 @@ class RateLimiter:
         return self._bucket(key).peek(self._clock())
 
 
+log = logging.getLogger(__name__)
 limiter = RateLimiter(RATE_LIMIT_CAPACITY, RATE_LIMIT_REFILL_PER_MINUTE)
 
 
@@ -88,6 +91,7 @@ def _enforce(user: User) -> None:
     allowed, retry_after = limiter.try_consume(user.email)
     if not allowed:
         wait = max(1, math.ceil(retry_after))
+        log.warning("rate_limited", extra={"retry_after_s": wait})
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             f"Rate limit reached. Try again in {wait} s.",
@@ -95,10 +99,10 @@ def _enforce(user: User) -> None:
         )
 
 
-def rate_limited(permission: Permission) -> Callable[..., User]:
+def rate_limited(permission: Permission) -> Callable[..., Awaitable[User]]:
     """Dependency: permission check first (so a 403 costs nothing), then one token."""
 
-    def dependency(user: User = Depends(require_permission(permission))) -> User:
+    async def dependency(user: User = Depends(require_permission(permission))) -> User:
         _enforce(user)
         return user
 

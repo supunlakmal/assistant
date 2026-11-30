@@ -1,5 +1,7 @@
 """Authentication (stateless JWT) and permission checks for API routes."""
-from collections.abc import Callable
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -8,9 +10,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from app.config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_SECRET
+from app.logging_config import user_var
 from app.rbac import ROLE_PERMISSIONS, Permission, Role, has_permission
 from app.users import USERS, UserRecord, authenticate
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 _bearer = HTTPBearer(auto_error=False)
 
@@ -60,7 +64,7 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
-def current_user(
+async def current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> User:
     """FastAPI dependency: validate the bearer JWT and return its user.
@@ -85,14 +89,19 @@ def current_user(
     record = USERS.get(claims["sub"])
     if record is None:  # user removed after the token was issued
         raise _unauthorized("Unknown user")
+    user_var.set(record.email)
     return User.from_record(record)
 
 
-def require_permission(permission: Permission) -> Callable[..., User]:
+def require_permission(permission: Permission) -> Callable[..., Awaitable[User]]:
     """Dependency factory: `Depends(require_permission(Permission.CHAT))`."""
 
-    def dependency(user: User = Depends(current_user)) -> User:
+    async def dependency(user: User = Depends(current_user)) -> User:
         if not has_permission(user.role, permission):
+            log.warning(
+                "permission_denied",
+                extra={"role": user.role.value, "permission": permission.value},
+            )
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN,
                 f"Role '{user.role.value}' lacks permission '{permission.value}'",
@@ -104,9 +113,14 @@ def require_permission(permission: Permission) -> Callable[..., User]:
 
 @router.post("/login", response_model=LoginResponse)
 async def login(body: LoginRequest) -> LoginResponse:
-    record = authenticate(body.email, body.password)
+    # PBKDF2 is deliberately slow CPU work; run it in a thread so it doesn't
+    # block the event loop (and every other in-flight request) while hashing.
+    record = await asyncio.to_thread(authenticate, body.email, body.password)
     if record is None:
+        # Log the attempted email (never the password) for the audit trail.
+        log.warning("login_failed", extra={"email": body.email.strip().lower()[:254]})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+    log.info("login_succeeded", extra={"email": record.email, "role": record.role.value})
     return LoginResponse(
         access_token=create_access_token(record),
         expires_in=JWT_EXPIRE_MINUTES * 60,
