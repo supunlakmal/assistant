@@ -1,7 +1,7 @@
 # assistant
 
 Enterprise AI assistant: a FastAPI backend (`backend/`) and a Streamlit chat UI (`frontend/`).
-See each folder's readme for setup.
+See each folder's readme for setup. Mock bank documents for the knowledge base are in `data/` (see `data/README.md`).
 
 ## Demo users
 

@@ -21,3 +21,9 @@ RATE_LIMIT_REFILL_PER_MINUTE = float(os.getenv("RATE_LIMIT_REFILL_PER_MINUTE", "
 # Logging: LOG_FORMAT is "json" (one JSON object per line) or "text" (readable).
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 LOG_FORMAT = os.getenv("LOG_FORMAT", "json")
+
+# Knowledge-base documents (Markdown with a metadata header). Defaults to the
+# repo's data/documents folder.
+DOCUMENTS_DIR = Path(
+    os.getenv("DOCUMENTS_DIR", Path(__file__).resolve().parents[2] / "data" / "documents")
+)
