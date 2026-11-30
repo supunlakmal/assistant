@@ -37,13 +37,23 @@ def login(email: str, password: str) -> str | None:
     data = resp.json()
     st.session_state.token = data["access_token"]
     st.session_state.user = data["user"]
+    st.session_state.permissions = fetch_permissions()
     return None
+
+
+def fetch_permissions() -> list[str]:
+    try:
+        resp = httpx.get(f"{BACKEND_URL}/auth/permissions", headers=auth_headers(), timeout=5)
+        resp.raise_for_status()
+        return resp.json()["permissions"]
+    except httpx.HTTPError:
+        return []
 
 
 def logout(reason: str | None = None) -> None:
     """JWTs are stateless, so logging out just means forgetting the token."""
-    st.session_state.pop("token", None)
-    st.session_state.pop("user", None)
+    for key in ("token", "user", "permissions"):
+        st.session_state.pop(key, None)
     if reason:
         st.session_state.logout_reason = reason
 
@@ -82,8 +92,10 @@ def login_page() -> None:
 def main_page() -> None:
     user = st.session_state.user
     with st.sidebar:
-        st.write(f"Signed in as **{user['name']}**")
+        st.write(f"Signed in as **{user['name']}** · `{user['role']}`")
         st.caption(user["email"])
+        perms = st.session_state.get("permissions") or []
+        st.caption("Permissions: " + (", ".join(perms) or "none"))
         if st.button("Log out"):
             logout()
             st.rerun()

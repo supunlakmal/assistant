@@ -1,6 +1,5 @@
-"""Authentication: one hard-coded user, stateless JWT access tokens."""
-import hashlib
-import hmac
+"""Authentication (stateless JWT) and permission checks for API routes."""
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -9,19 +8,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from app.config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_SECRET
-
-# Hard-coded user. Only a salted PBKDF2 hash of the password is stored,
-# so the plaintext never ends up in the (public) repo.
-_PBKDF2_ITERATIONS = 600_000
-USERS = {
-    "supunlakmal61@gmail.com": {
-        "name": "supun",
-        "salt": bytes.fromhex("9eb9e810047bcdfa04e24b532d4f3492"),
-        "password_hash": bytes.fromhex(
-            "76d700782d92ae35e5b5250fe47bb50c7396827d5ecd017182004068ac3f7e38"
-        ),
-    }
-}
+from app.rbac import ROLE_PERMISSIONS, Permission, Role, has_permission
+from app.users import USERS, UserRecord, authenticate
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 _bearer = HTTPBearer(auto_error=False)
@@ -35,6 +23,11 @@ class LoginRequest(BaseModel):
 class User(BaseModel):
     email: str
     name: str
+    role: Role
+
+    @classmethod
+    def from_record(cls, record: UserRecord) -> "User":
+        return cls(email=record.email, name=record.name, role=record.role)
 
 
 class LoginResponse(BaseModel):
@@ -44,21 +37,17 @@ class LoginResponse(BaseModel):
     user: User
 
 
-def _verify_password(email: str, password: str) -> bool:
-    user = USERS.get(email)
-    if user is None:
-        return False
-    candidate = hashlib.pbkdf2_hmac(
-        "sha256", password.encode(), user["salt"], _PBKDF2_ITERATIONS
-    )
-    return hmac.compare_digest(candidate, user["password_hash"])
+class PermissionsResponse(BaseModel):
+    role: Role
+    permissions: list[Permission]
 
 
-def create_access_token(email: str) -> str:
+def create_access_token(user: UserRecord) -> str:
     now = datetime.now(timezone.utc)
     claims = {
-        "sub": email,
-        "name": USERS[email]["name"],
+        "sub": user.email,
+        "name": user.name,
+        "role": user.role.value,  # informational for clients; the server re-reads it
         "iat": now,
         "exp": now + timedelta(minutes=JWT_EXPIRE_MINUTES),
     }
@@ -74,7 +63,11 @@ def _unauthorized(detail: str) -> HTTPException:
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> User:
-    """FastAPI dependency: validate the bearer JWT and return its user."""
+    """FastAPI dependency: validate the bearer JWT and return its user.
+
+    The role comes from the user store, not the token, so a role change takes
+    effect immediately and a tampered `role` claim can never grant access.
+    """
     if creds is None:
         raise _unauthorized("Not authenticated")
     try:
@@ -89,24 +82,46 @@ def current_user(
     except jwt.InvalidTokenError:
         raise _unauthorized("Invalid token")
 
-    email = claims["sub"]
-    if email not in USERS:  # user removed after the token was issued
+    record = USERS.get(claims["sub"])
+    if record is None:  # user removed after the token was issued
         raise _unauthorized("Unknown user")
-    return User(email=email, name=USERS[email]["name"])
+    return User.from_record(record)
+
+
+def require_permission(permission: Permission) -> Callable[..., User]:
+    """Dependency factory: `Depends(require_permission(Permission.CHAT))`."""
+
+    def dependency(user: User = Depends(current_user)) -> User:
+        if not has_permission(user.role, permission):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                f"Role '{user.role.value}' lacks permission '{permission.value}'",
+            )
+        return user
+
+    return dependency
 
 
 @router.post("/login", response_model=LoginResponse)
 async def login(body: LoginRequest) -> LoginResponse:
-    email = body.email.strip().lower()
-    if not _verify_password(email, body.password):
+    record = authenticate(body.email, body.password)
+    if record is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     return LoginResponse(
-        access_token=create_access_token(email),
+        access_token=create_access_token(record),
         expires_in=JWT_EXPIRE_MINUTES * 60,
-        user=User(email=email, name=USERS[email]["name"]),
+        user=User.from_record(record),
     )
 
 
 @router.get("/me", response_model=User)
 async def me(user: User = Depends(current_user)) -> User:
     return user
+
+
+@router.get("/permissions", response_model=PermissionsResponse)
+async def permissions(user: User = Depends(current_user)) -> PermissionsResponse:
+    return PermissionsResponse(
+        role=user.role,
+        permissions=sorted(ROLE_PERMISSIONS[user.role], key=lambda p: p.value),
+    )

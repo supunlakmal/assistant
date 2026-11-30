@@ -6,8 +6,9 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from app.auth import User, current_user
+from app.auth import User, require_permission
 from app.auth import router as auth_router
+from app.rbac import Permission
 
 app = FastAPI(title="Assistant API")
 
@@ -33,7 +34,9 @@ async def _demo_events() -> AsyncIterator[str]:
 
 
 @app.get("/stream")
-async def stream(user: User = Depends(current_user)) -> StreamingResponse:
+async def stream(
+    user: User = Depends(require_permission(Permission.CHAT)),
+) -> StreamingResponse:
     """Demo SSE endpoint; replace with the real chat stream later."""
     return StreamingResponse(
         _demo_events(),

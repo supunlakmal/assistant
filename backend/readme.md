@@ -14,6 +14,16 @@ copy .env.example .env   # then set JWT_SECRET (see the comment in the file)
 
 `.env` holds secrets and is gitignored — never commit it.
 
+## Users and roles
+
+Demo users live in `app/users.py`, roles and permissions in `app/rbac.py`
+(see the root README for the demo logins). To add a user, generate a salt and hash,
+then add an entry to `USERS`:
+
+```powershell
+python scripts/hash_password.py
+```
+
 ## Run
 
 ```powershell
