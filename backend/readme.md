@@ -87,3 +87,23 @@ one is generated.
   `LLMUnavailableError` (503), `VectorStoreUnavailableError` (503),
   `MCPUnavailableError` (502), `ToolTimeoutError` (504).
 - Invalid request bodies return 422 with an `errors` list of `{field, message}`.
+
+## Documents & chunking
+
+`app/documents.py` loads the Markdown documents from `DOCUMENTS_DIR` (default
+`../data/documents`) and validates their metadata. `app/chunking.py` splits each
+one into chunks for the vector store:
+
+- One chunk per `## ` section (Summary, Root cause, Steps, ...). A section over 200
+  words is split again on line boundaries with about 30 words of overlap.
+- Each chunk's text starts with `doc_id: title | section`, so it makes sense on its own.
+- Ids are stable (`INC-2026-017#root-cause-0`), so re-ingesting overwrites records
+  instead of duplicating them.
+- Metadata = document metadata + `section` + `chunk_index`, for filters and citations.
+
+Look at the output:
+
+```powershell
+python scripts/show_chunks.py               # summary: 32 documents -> 138 chunks
+python scripts/show_chunks.py RB-004        # full chunks + metadata for one document
+```
