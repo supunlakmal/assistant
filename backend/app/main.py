@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from app.auth import User, require_permission
 from app.auth import router as auth_router
 from app.rbac import Permission
+from app.screens import router as screens_router
 
 app = FastAPI(title="Assistant API")
 
@@ -19,6 +20,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
+app.include_router(screens_router)
 
 
 @app.get("/health")

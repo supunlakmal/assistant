@@ -22,3 +22,28 @@ streamlit run app.py
 Opens at http://localhost:8501. The backend address defaults to
 `http://localhost:8000`; override it with the `BACKEND_URL` environment variable
 (e.g. `$env:BACKEND_URL = "http://backend:8000"` for Docker).
+
+## Screens by role
+
+Log in with the demo users from the root README. The sidebar lists only the screens
+the user's role allows. The screens are placeholders for features still to be built.
+
+| Screen | Viewer | Analyst | Admin |
+|---|---|---|---|
+| 💬 Chat | ✓ | ✓ | ✓ |
+| 🔎 Knowledge Search | ✓ | ✓ | ✓ |
+| 📊 Analytics | | ✓ | ✓ |
+| 🔌 Enterprise Data (MCP) | | ✓ | ✓ |
+| 🛠️ Admin Console | | | ✓ |
+| 🔐 My Access | ✓ | ✓ | ✓ |
+
+Hiding pages is only for convenience. Each screen loads its data from a
+`/screens/...` backend endpoint that checks the role itself. **My Access** calls
+all of them with your token and shows which the backend allows (200) or refuses
+(403).
+
+## Layout
+
+- `app.py`: entrypoint, login and role-filtered navigation
+- `api.py`: backend client and session helpers
+- `views/`: one file per screen
