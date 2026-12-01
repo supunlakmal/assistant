@@ -7,12 +7,16 @@ lose detail ("lost in the middle"). Instead the corpus is treated as data that
 smaller LLM calls work through, and their results are combined recursively:
 
 1. Decompose  (fast model)  The question becomes a plan: sub-questions, metadata
-                            filters (document types, date range, departments) and
-                            an extraction goal for the sub-agents.
-2. Gather                   Candidate documents come from the metadata filters
-                            (complete coverage, e.g. every incident since a date)
-                            plus hybrid-search hits for each sub-question, all
-                            limited to the user's role. Documents are read whole.
+                            filters (document types, date range, departments), an
+                            extraction goal for the sub-agents, and a Python
+                            (pandas) search plan.
+2. Explore + gather         The Python search plan runs in the sandbox over a table
+                            of document metadata (only the documents the user's role
+                            may see, no text) and selects the candidates: complete
+                            coverage, e.g. every payment incident since a date. If
+                            it fails, the metadata filters are used instead. Hybrid-
+                            search hits for each sub-question are added. Documents
+                            are read whole.
 3. Batch                    Documents are split into small batches (size budget).
 4. Sub-agents (fast model)  One call per batch, in parallel, extracts structured
                             findings per document: relevant or not, a summary,
@@ -40,7 +44,7 @@ from langgraph.types import StreamWriter
 from pydantic import BaseModel, Field
 
 from app import config as app_config
-from app import corpus, guardrails, llm, search
+from app import corpus, guardrails, llm, sandbox, search
 from app.agents import prompts
 from app.agents.nodes import emit, node
 from app.agents.state import ChatState, Source
@@ -63,6 +67,8 @@ class ResearchPlan(BaseModel):
     created_after: str | None = Field(default=None, description="YYYY-MM-DD lower date bound, if the request implies one")
     departments: list[str] = Field(default_factory=list, description="Only these departments; empty = any")
     extraction_goal: str = Field(description="What each sub-agent must extract from every document")
+    selection_code: str | None = Field(
+        default=None, description="pandas code over `documents` that assigns the selected rows to `result`")
 
 
 class DocFinding(BaseModel):
@@ -134,7 +140,9 @@ async def plan(state: ChatState, config: RunnableConfig) -> ResearchPlan:
     question = state.get("standalone_question") or state["question"]
     try:
         return await llm.ainvoke(
-            [SystemMessage(prompts.RESEARCH_PLANNER.format(today=date.today().isoformat())),
+            [SystemMessage(prompts.RESEARCH_PLANNER.format(
+                today=date.today().isoformat(),
+                columns="\n".join(f"- {k}: {v}" for k, v in corpus.METADATA_COLUMNS.items()))),
              HumanMessage(question)],
             tier="fast", build=lambda m: m.with_structured_output(ResearchPlan),
             run_name="rlm_decompose", parent_config=config,
@@ -143,13 +151,49 @@ async def plan(state: ChatState, config: RunnableConfig) -> ResearchPlan:
         return ResearchPlan(sub_questions=[question], extraction_goal=question)
 
 
-async def gather(role: Role, research_plan: ResearchPlan) -> tuple[list[Document], bool]:
-    """Returns (documents to read, whether search was available)."""
+def selected_ids(result: dict | None) -> list[str]:
+    """Document ids from the Python plan's `result`: a table with a doc_id column
+    (DataFrame or Series of rows), or a list of ids."""
+    if not result:
+        return []
+    if result["type"] == "table":
+        if "doc_id" not in result["columns"]:
+            return []
+        i = result["columns"].index("doc_id")
+        return [str(row[i]) for row in result["rows"]]
+    value = result.get("value")
+    if isinstance(value, list):
+        return [str(v) for v in value if isinstance(v, str)]
+    return []
+
+
+async def run_python_plan(role: Role, code: str) -> tuple[list[Document], str | None]:
+    """Run the planner's pandas search plan in the sandbox over the metadata of the
+    documents this role may see. Returns (selected documents, error or None)."""
+    try:
+        response = await sandbox.run_analysis(code, {"documents": corpus.metadata_rows(role)})
+    except AppError as exc:  # rejected by the sandbox's checks, or too slow
+        return [], exc.public_message
+    if not response["ok"]:
+        return [], response.get("error") or "the code failed"
+    docs = corpus.by_ids(role, selected_ids(response.get("result")))  # ids are re-checked for the role
+    if not docs:
+        return [], "the code selected no documents"
+    return sorted(docs, key=lambda d: d.created_date, reverse=True), None
+
+
+async def gather(role: Role, research_plan: ResearchPlan,
+                 python_docs: list[Document] | None = None) -> tuple[list[Document], bool]:
+    """Returns (documents to read, whether search was available). `python_docs` are
+    the Python plan's selection; without them, the metadata filters are used."""
     created_after = parse_date(research_plan.created_after)
     types = list(research_plan.document_types) or None
     departments = research_plan.departments or None
-    filtered = corpus.select(role, types, created_after, departments)
-    has_filters = bool(types or created_after or departments)
+    if python_docs:
+        filtered, has_filters = python_docs, True
+    else:
+        filtered = corpus.select(role, types, created_after, departments)
+        has_filters = bool(types or created_after or departments)
 
     search_ok = True
     hit_ids: list[str] = []
@@ -238,8 +282,21 @@ async def research(state: ChatState, config: RunnableConfig, writer: StreamWrite
          + " · " + " | ".join(research_plan.sub_questions),
          sub_questions=research_plan.sub_questions)
 
-    # 2. Gather
-    docs, search_ok = await gather(role, research_plan)
+    # 2. Explore the collection with a Python search plan (in the sandbox), then gather
+    python_docs = None
+    code = (research_plan.selection_code or "").strip()
+    if code:
+        python_docs, error = await run_python_plan(role, code)
+        shown = f"\n```python\n{code[:800]}\n```"
+        if error:
+            emit(writer, "research", "progress",
+                 f"🐍 Python search plan failed ({error[:150]}); using the metadata filters instead{shown}",
+                 code=code)
+        else:
+            emit(writer, "research", "progress",
+                 f"🐍 Python search plan selected {len(python_docs)} documents: "
+                 f"{', '.join(d.doc_id for d in python_docs)}{shown}", code=code)
+    docs, search_ok = await gather(role, research_plan, python_docs)
     injected = [d.doc_id for d in docs if guardrails.scan_document(d.body)]
     if injected:  # indirect prompt injection: never shown to a sub-agent
         log.warning("guardrail_document", extra={"doc_ids": injected})

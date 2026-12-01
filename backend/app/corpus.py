@@ -45,6 +45,44 @@ def by_ids(role: Role, doc_ids: list[str]) -> list[Document]:
     return [index[i] for i in dict.fromkeys(doc_ids) if i in index]
 
 
+# Columns of the `documents` table the research planner's Python code runs on.
+METADATA_COLUMNS = {
+    "doc_id": "e.g. INC-2026-017, RB-004",
+    "title": "document title",
+    "document_type": "incident, runbook, architecture, policy, product_spec, meeting_notes",
+    "department": "payments, digital_banking, infrastructure, core_banking, cards, compliance, security",
+    "created_date": "date of the document (datetime)",
+    "service": "affected or described service, e.g. payment-switch (None if not set)",
+    "severity": "incidents: SEV1 (worst) to SEV3",
+    "root_cause_category": "incidents: gateway_timeout, certificate_expiry, connection_pool_exhaustion, ...",
+    "payment_related": "incidents: True if payments were affected (False otherwise)",
+    "failed_transactions": "incidents: failed transactions (0 if none)",
+    "duration_minutes": "incidents: length of the impact in minutes",
+}
+
+
+def metadata_rows(role: Role) -> list[dict]:
+    """One row of metadata per document the role may see (no document text), for
+    the research agent's Python search plan."""
+    rows = []
+    for d in visible(role):
+        extra = d.extra
+        rows.append({
+            "doc_id": d.doc_id,
+            "title": d.title,
+            "document_type": d.document_type,
+            "department": d.department,
+            "created_date": d.created_date.isoformat(),
+            "service": extra.get("service"),
+            "severity": extra.get("severity"),
+            "root_cause_category": extra.get("root_cause_category"),
+            "payment_related": extra.get("payment_related") == "true",
+            "failed_transactions": int(extra.get("failed_transactions", 0)),
+            "duration_minutes": int(extra.get("duration_minutes", 0)),
+        })
+    return rows
+
+
 def render(doc: Document) -> str:
     """A document as the sub-agents read it: metadata header + full body."""
     meta = ", ".join(f"{k}: {v}" for k, v in doc.metadata().items()

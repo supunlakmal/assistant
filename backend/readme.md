@@ -304,14 +304,19 @@ year and identify recurring root causes"), the supervisor routes to the research
 agent (`app/agents/research.py`) instead of plain retrieval:
 
 ```
-decompose (fast) -> gather -> batch -> sub-agents x N (fast, parallel) -> aggregate (recursive) -> synthesize (main)
+decompose (fast) -> Python search plan (sandbox) -> gather -> batch -> sub-agents x N (fast, parallel) -> aggregate (recursive) -> synthesize (main)
 ```
 
 1. **Decompose:** the question becomes 2-5 sub-questions, metadata filters (document
    types, `created_after` computed from today's date, departments) and an extraction goal.
-2. **Gather:** every document matching the filters (complete coverage) plus hybrid-search
-   hits for each sub-question, limited to the user's role (`app/corpus.py`). Read whole,
-   at most `RLM_MAX_DOCUMENTS`.
+2. **Explore with Python, then gather:** the plan includes `selection_code`, a pandas
+   snippet over `documents`, a table of metadata (`corpus.metadata_rows`: id, title,
+   type, department, date, service, severity, root cause, payment_related, failed
+   transactions, duration; no text) for the documents the user's role may read. It runs
+   in the analysis sandbox; the selected ids are re-checked for the role. The panel shows
+   the code and what it selected. If it is rejected, fails or selects nothing, the plan's
+   metadata filters are used (`corpus.select`). Hybrid-search hits for each sub-question
+   are added. Read whole, at most `RLM_MAX_DOCUMENTS`.
 3. **Batch:** `RLM_BATCH_DOCS` documents / `RLM_BATCH_CHARS` characters per sub-agent.
 4. **Sub-agents:** one structured call per batch: per document relevant or not, summary,
    facts with exact numbers, a category. Invented doc ids are dropped.

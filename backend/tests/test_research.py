@@ -187,3 +187,67 @@ def test_corpus_select_filters_and_role():
     assert admin - viewer == {"POL-001", "ARCH-003", "INC-2026-011", "MTG-001"}
     recent = corpus.select(Role.ADMIN, ["incident"], date(2025, 11, 30))
     assert len(recent) == 10 and all(d.created_date >= date(2025, 11, 30) for d in recent)
+
+
+# --- Python search plan (runs in the real sandbox) -----------------------------------------
+
+PAYMENT_CODE = ('result = documents[(documents.document_type == "incident") & (documents.payment_related)'
+                ' & (documents.created_date >= "2025-11-30")]')
+
+
+def research_details(events):
+    return [e["detail"] for e in events if e["type"] == "agent" and e["agent"] == "research"]
+
+
+def test_python_plan_selects_the_payment_incidents(fakes):
+    fakes.plan = PAYMENT_PLAN.model_copy(update={"selection_code": PAYMENT_CODE})
+    events = run(role="analyst")
+    [detail] = [d for d in research_details(events) if d.startswith("🐍")]
+    assert detail.startswith("🐍 Python search plan selected 8 documents")
+    assert PAYMENT_CODE in detail  # the code is shown in the activity panel
+    assert len(sources_of(events)) == 8
+    # Only the 8 selected documents were read (not the 2 non-payment incidents).
+    assert any(d.startswith("Reading 8 documents") for d in research_details(events))
+
+
+def test_python_plan_only_sees_the_roles_documents(fakes):
+    fakes.plan = PAYMENT_PLAN.model_copy(update={"selection_code": PAYMENT_CODE})
+    events = run(role="viewer")
+    assert any(d.startswith("🐍 Python search plan selected 7 documents") for d in research_details(events))
+    assert "INC-2026-011" not in sources_of(events)
+
+
+def test_python_plan_cannot_pick_documents_outside_the_role(fakes):
+    fakes.plan = PAYMENT_PLAN.model_copy(update={"selection_code": 'result = ["INC-2026-011", "POL-001"]'})
+    events = run(role="viewer")
+    assert any("failed (the code selected no documents)" in d for d in research_details(events))
+    assert "INC-2026-011" not in sources_of(events)
+
+
+@pytest.mark.parametrize("code", [
+    "import os\nresult = os.listdir('.')",       # rejected by the sandbox
+    "result = documents['no_such_column']",      # fails when run
+    "result = documents[documents.doc_id == 'nothing']",  # selects nothing
+])
+def test_failed_python_plan_falls_back_to_metadata_filters(fakes, code):
+    fakes.plan = PAYMENT_PLAN.model_copy(update={"selection_code": code})
+    events = run(role="analyst")
+    assert any("Python search plan failed" in d and "using the metadata filters" in d
+               for d in research_details(events))
+    assert len(sources_of(events)) == 8  # same result as before, via the filters
+
+
+def test_selected_ids_shapes():
+    table = {"type": "table", "columns": ["doc_id", "title"], "rows": [["A-001", "x"], ["B-002", "y"]]}
+    assert research.selected_ids(table) == ["A-001", "B-002"]
+    assert research.selected_ids({"type": "table", "columns": ["title"], "rows": [["x"]]}) == []
+    assert research.selected_ids({"type": "value", "value": ["A-001", 3]}) == ["A-001"]
+    assert research.selected_ids({"type": "value", "value": 5}) == []
+    assert research.selected_ids(None) == []
+
+
+def test_metadata_rows_have_no_document_text_and_respect_role():
+    viewer = corpus.metadata_rows(Role.VIEWER)
+    assert {r["doc_id"] for r in viewer} == {d.doc_id for d in corpus.visible(Role.VIEWER)}
+    assert all("body" not in r and "text" not in r for r in viewer)
+    assert set(viewer[0]) == set(corpus.METADATA_COLUMNS)

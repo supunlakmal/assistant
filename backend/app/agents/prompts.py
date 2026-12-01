@@ -101,6 +101,17 @@ to read:
   Prefer leaving it empty: sub-agents filter by topic anyway.
 Also write the extraction goal: what a reader must pull out of EACH document
 (e.g. "date, affected service, root cause, impact numbers, actions").
+
+Finally write selection_code: a short Python (pandas) search plan that selects the
+documents to read from a DataFrame named `documents` (one row per document, no text).
+Columns:
+{{columns}}
+Assign the selected rows to `result`, e.g.
+    result = documents[(documents.document_type == "incident")
+                       & (documents.payment_related)
+                       & (documents.created_date >= "2025-12-01")]
+Select generously by metadata (the readers check relevance); use only `pd`, `np`
+and `documents`; no imports. Leave it empty if metadata can't narrow the request.
 Do not answer the request."""
 
 RESEARCH_SUBAGENT = """You are a research sub-agent reading a batch of internal documents

@@ -62,7 +62,7 @@ flowchart TD
     guard -- blocked --> END((End))
     guard -- ok --> supervisor[🧭 supervisor<br/>route + rewrite follow-up]
     supervisor -- retrieve --> retrieval[🔎 retrieval<br/>1-3 queries, hybrid search]
-    supervisor -- research --> research[🔬 research · RLM<br/>decompose → batch → sub-agents → aggregate]
+    supervisor -- research --> research[🔬 research · RLM<br/>decompose → Python plan → batch →<br/>sub-agents → aggregate]
     supervisor -- tools --> tools[🔌 tools<br/>MCP calls in parallel]
     supervisor -- analyze --> analysis[📊 analysis<br/>pandas code in sandbox]
     supervisor -- direct --> response
@@ -95,8 +95,12 @@ everything. The research agent breaks the work down instead:
 
 1. **Decompose:** the question becomes 2-5 sub-questions, metadata filters (type, date
    computed from today's date, department) and an extraction goal.
-2. **Gather:** every document matching the filters, for complete coverage, plus
-   hybrid-search hits. Only documents the user's role may read are included.
+2. **Explore with a Python search plan:** the planner also writes a short pandas
+   snippet over a table of document metadata (no text, only documents the user's
+   role may read), for example `documents[(documents.document_type == "incident") &
+   (documents.payment_related) & (documents.created_date >= "2025-12-01")]`. It runs
+   in the sandbox and selects the documents to read. If it fails, the metadata
+   filters are used instead. Hybrid-search hits are added.
 3. **Batch:** documents are split into batches by count and size.
 4. **Sub-agents:** one LLM call per batch, run in parallel, returns structured findings
    per document: relevant or not, summary, exact facts, category.
@@ -178,7 +182,7 @@ salted PBKDF2 password hashes are stored in code (`backend/app/users.py`).
 # from the repo root, with each folder's .venv activated
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest -q                  # 269 tests; LLM, search and MCP are faked, so no keys are needed
+python -m pytest -q                  # 277 tests; LLM, search and MCP are faked, so no keys are needed
 
 cd ..\mcp_server
 pip install -r requirements-dev.txt
@@ -195,7 +199,7 @@ Log in as the **analyst** unless noted. Open the 🤖 activity panel to watch th
 |---|---|---|
 | 1 | What should I do if the payment-switch connection pool is full? | Hybrid retrieval and an answer citing `[RB-004 › Steps]` |
 | 2 | *then:* What caused it last time? | Memory: 🧠 "Loaded 2 earlier messages…", the follow-up is rewritten as a standalone question ("Understood as …"), then 🧠 "Saved this turn" |
-| 3 | Summarize all outage reports related to payment failures during the last year and identify recurring root causes. | RLM research: plan, batches, parallel sub-agents, recursive aggregation |
+| 3 | Summarize all outage reports related to payment failures during the last year and identify recurring root causes. | RLM research: plan, 🐍 Python search plan (code shown in the panel), batches, parallel sub-agents, recursive aggregation |
 | 4 | Same as 3, logged in as **viewer** | RBAC on retrieval: 7 incidents instead of 8 |
 | 5 | Who is on call for card-auth-service, and is it healthy right now? | MCP tools agent with `[live: …]` citations |
 | 6 | Which root cause led to the most failed transactions? Show totals per cause. | Python analysis agent: code, table and chart |
@@ -218,7 +222,7 @@ trace per message, with each agent, LLM call, search and tool call nested inside
 | Streamlit chat with streaming and agent activity | `frontend/views/chat.py` | SSE events: `agent`, `token`, `sources`, `analysis`, `error`, `done` |
 | FastAPI async backend | `backend/app/main.py`, `chat.py` | All I/O is async; the sandbox runs in a thread and subprocess |
 | LangGraph multi-agent | `backend/app/agents/graph.py`, `nodes.py` | 8 nodes, conditional routing, custom stream events |
-| RLM pattern | `backend/app/agents/research.py` | Decompose, gather, batch, parallel sub-agents, recursive aggregation |
+| RLM pattern | `backend/app/agents/research.py` | Decompose, **Python search plan** in the sandbox, batch, parallel sub-agents, recursive aggregation |
 | Hybrid search on Pinecone | `backend/app/vector_store.py`, `search.py` | Dense `llama-text-embed-v2` + sparse `pinecone-sparse-english-v0`, `alpha` weighting, namespace per department, metadata filters (type, department, date, **access level**) |
 | Chunking and attribution | `backend/app/chunking.py` | Section-aware chunks with a doc/section header; every answer cites `[DOC-ID › Section]` |
 | Conversational memory | `backend/app/chat.py`, `agents/graph.py` | LangGraph SQLite checkpointer per user and conversation, survives restarts; follow-up rewriting; history window and cap |
