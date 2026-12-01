@@ -1,5 +1,20 @@
 # Meridian Assistant
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
+[![tests](https://github.com/supunlakmal/assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/supunlakmal/assistant/actions/workflows/tests.yml)
+![Tests](https://img.shields.io/badge/tests-289%20backend%20%2B%2017%20MCP-brightgreen)
+
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C?logo=langchain&logoColor=white)
+![Pinecone](https://img.shields.io/badge/Pinecone-hybrid%20search-000000)
+![Gemini](https://img.shields.io/badge/Gemini-3.5%20Flash-8E75B2?logo=googlegemini&logoColor=white)
+![LangSmith](https://img.shields.io/badge/LangSmith-traced-1C3C3C?logo=langchain&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+
+Try it in Google Colab with nothing to install ([how](#or-try-it-in-google-colab-nothing-to-install)).
+
 An enterprise AI assistant for the fictional **Meridian Commercial Bank**. Employees ask
 questions about the bank's incidents, runbooks, architecture, policies and products.
 A LangGraph multi-agent system then:
@@ -167,9 +182,7 @@ streamlit run app.py          # http://localhost:8501
 
 ### Or try it in Google Colab (nothing to install)
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
-
-1. Open the notebook with the badge above.
+1. Open the notebook with the "Open in Colab" badge at the top of this page.
 2. In the 🔑 **Secrets** panel, add `GOOGLE_API_KEY` and `PINECONE_API_KEY`, and optionally
    `LANGSMITH_API_KEY`. Turn on **Notebook access** for each one.
 3. Choose **Runtime → Run all**. The notebook installs the dependencies, loads the documents
@@ -225,6 +238,8 @@ cd ..\mcp_server
 pip install -r requirements-dev.txt
 python -m pytest -q                  # 17 tests
 ```
+
+GitHub Actions runs both suites on every push ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ---
 
