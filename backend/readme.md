@@ -410,3 +410,20 @@ no LLM call:
 - The activity panel shows ✅ **Validator**: "Citations verified: 5 of 5 match the
   gathered sources", or the issues found. Issues are logged as `answer_validation`.
 - Tested in `tests/test_validator.py`.
+
+## Answer feedback (LangSmith)
+
+`POST /chat/feedback` (`app/feedback.py`) is the feedback loop for answer quality:
+
+- Each chat turn runs under a LangSmith run id chosen by the API. When tracing is on,
+  the `done` event includes `run_id` and a `feedback_token`: an HMAC of the user and the
+  run id, signed with `JWT_SECRET`. A rating is accepted only with a matching token, so a
+  user can rate their own answers and nobody else's (403), with nothing stored on the server.
+- Body: `{"run_id", "feedback_token", "score": 1 | 0, "comment"?}`. The rating is
+  attached to the trace as feedback `user_score` with the comment (trimmed, emails and
+  card numbers masked). Rating the same answer again updates the earlier score.
+- In LangSmith, filter runs by `user_score = 0` and open the traces to see why an
+  answer was unhelpful: route, retrieved passages, tool calls.
+- LangSmith down or slow → 503 with a safe message; the chat itself is unaffected.
+- The chat page shows 👍/👎 under every answer, with an optional comment box.
+- Tested in `tests/test_feedback.py` (LangSmith faked).

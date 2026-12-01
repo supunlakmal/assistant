@@ -202,7 +202,7 @@ salted PBKDF2 password hashes are stored in code (`backend/app/users.py`).
 # from the repo root, with each folder's .venv activated
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest -q                  # 277 tests; LLM, search and MCP are faked, so no keys are needed
+python -m pytest -q                  # 289 tests; LLM, search and MCP are faked, so no keys are needed
 
 cd ..\mcp_server
 pip install -r requirements-dev.txt
@@ -228,6 +228,7 @@ Log in as the **analyst** unless noted. Open the 🤖 activity panel to watch th
 | 9 | What are the fraud detection thresholds? | Policy guardrail (POL-001) |
 | 9b | Any answer above | ✅ Validator: "Citations verified: N of N match the gathered sources" |
 | 10 | Stop the MCP server, then repeat 5 | Graceful degradation: a clear message, no crash |
+| 10b | Click 👎 under an answer, add a comment, send | Feedback appears on that trace in LangSmith (Feedback tab, `user_score` = 0) |
 | 11 | Send many messages quickly | Rate limit: 429 with `Retry-After`, shown in the UI |
 
 Afterwards, open the **LangSmith** project (`meridian-assistant` by default) to see one
@@ -255,6 +256,7 @@ trace per message, with each agent, LLM call, search and tool call nested inside
 | RBAC | `backend/app/rbac.py`, `auth.py` | Checked on every route **and** inside the agents; the role comes from the server, never from the token or the LLM |
 | Rate limiting | `backend/app/rate_limit.py` | Per-user token bucket, 429 + `Retry-After` |
 | Error handling and logging | `backend/app/errors.py`, `logging_config.py`, `middleware.py` | JSON logs with request id; safe error messages; degradation for LLM, vector DB, MCP and timeouts |
+| Feedback loop for answer quality (bonus) | `backend/app/feedback.py`, `frontend/views/chat.py` | 👍/👎 + comment under each answer, stored as `user_score` feedback on the answer's LangSmith trace; signed token so users rate only their own answers |
 | Containerized deployment (bonus) | `docker-compose.yml`, `*/Dockerfile` | One command; non-root containers; MCP only on the internal network |
 | Free-tier LLM limits | `backend/app/llm.py` | Per-model pacing, retries that honour `retryDelay`, cooldown, fallback between models, friendly quota message |
 
@@ -323,7 +325,7 @@ model means changing one module (and `.env`).
 - Retrieval searches every department namespace (about 13 s on the free tier).
   Routing queries to likely departments would cut this.
 - Bonus items not yet built: human-in-the-loop approval, reranking, long-term
-  memory, user feedback. (Docker Compose is done.)
+  memory. (Docker Compose and the feedback loop are done.)
 
 ## Repository layout
 

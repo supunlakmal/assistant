@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # FastAPI backend + LangGraph agents. Build context: the repository root, because
 # the knowledge-base documents in data/ are needed at runtime (research agent,
 # analysis datasets). Layout in the image mirrors the repo, so config defaults work:
@@ -9,7 +10,9 @@ WORKDIR /app/backend
 
 # Dependencies first, so code changes don't reinstall them.
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir --retries 10 --timeout 120 -r requirements.txt
+# pip cache kept between builds; retried because a slow connection can cut a download short
+RUN --mount=type=cache,target=/root/.cache/pip \
+    for i in 1 2 3; do pip install --retries 10 --timeout 120 -r requirements.txt && exit 0; sleep 5; done; exit 1
 
 COPY data/documents /app/data/documents
 COPY backend/app ./app

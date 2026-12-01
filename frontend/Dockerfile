@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Streamlit chat UI. Build context: frontend/
 FROM python:3.10-slim
 
@@ -5,7 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --retries 10 --timeout 120 -r requirements.txt
+# pip cache kept between builds; retried because a slow connection can cut a download short
+RUN --mount=type=cache,target=/root/.cache/pip \
+    for i in 1 2 3; do pip install --retries 10 --timeout 120 -r requirements.txt && exit 0; sleep 5; done; exit 1
 
 COPY app.py api.py ./
 COPY views ./views

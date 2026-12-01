@@ -3,7 +3,8 @@
 While an answer is being prepared, the agent activity panel shows each step live
 (guard -> supervisor -> retrieval / research / tools / analysis -> response -> validator), and
 the answer streams in as it is written. Sources, and the code and result of a
-Python analysis, are shown under the answer.
+Python analysis, are shown under the answer, with 👍/👎 buttons that send feedback
+to the answer's LangSmith trace.
 
 Memory lives on the backend: this page only keeps the `conversation_id` it got
 from the first answer and sends it with every follow-up, plus a copy of the
@@ -70,6 +71,31 @@ def show_analysis(analysis: dict) -> None:
             st.bar_chart(df.set_index(df.columns[0]))
 
 
+def show_feedback(m: dict) -> None:
+    """👍/👎 under an answer, sent to its LangSmith trace (POST /chat/feedback).
+    Only shown when the backend sent a run id (tracing on)."""
+    run_id = m.get("run_id")
+    if not run_id:
+        return
+    if m.get("feedback_sent") is not None:
+        st.caption(("👍" if m["feedback_sent"] else "👎") + " Thanks, your feedback was recorded.")
+        return
+    score = st.feedback("thumbs", key=f"feedback_{run_id}")
+    if score is None:
+        return
+    label = "What was wrong? (optional)" if score == 0 else "Any comment? (optional)"
+    comment = st.text_input(label, key=f"feedback_comment_{run_id}", max_chars=1000)
+    if st.button("Send feedback", key=f"feedback_send_{run_id}"):
+        status, body = api.post("/chat/feedback", {
+            "run_id": run_id, "feedback_token": m["feedback_token"], "score": score,
+            "comment": comment or None})
+        if status == 202:
+            m["feedback_sent"] = score
+            st.rerun()
+        else:
+            st.error(f"Feedback not sent: {api.describe_error(body)}")
+
+
 def activity_line(event: dict) -> str:
     icon = AGENT_ICONS.get(event["agent"], "•")
     status = {"start": "started", "progress": "…", "done": "✓", "error": "⚠️"}.get(event["status"], "")
@@ -89,6 +115,8 @@ for m in messages:
             show_sources(m["sources"], m["content"])
         if m.get("error"):
             st.error(m["error"])
+        if m["role"] == "assistant":
+            show_feedback(m)
 
 if not messages:
     st.caption("Ask about incidents, runbooks, architecture, policies or products, live system "
@@ -112,7 +140,7 @@ if question:
     with st.chat_message("assistant"):
         status = st.status("🤖 Agents are working…", expanded=True)
         answer_box = st.empty()
-        answer, steps, sources, error, analysis = "", [], [], None, None
+        answer, steps, sources, error, analysis, done = "", [], [], None, None, {}
 
         payload = {"message": question}
         if st.session_state.get("conversation_id"):
@@ -133,6 +161,7 @@ if question:
             elif event == "error":
                 error = api.describe_error(data)
             elif event == "done":
+                done = data
                 st.session_state.conversation_id = data.get("conversation_id")
             elif event == "http_error":
                 if data["status"] == 429:
@@ -152,9 +181,13 @@ if question:
         if error:
             st.error(error)
 
-    messages.append({"role": "assistant", "content": answer, "activity": steps,
-                     "sources": sources, "error": error,
-                     "analysis": analysis})
+        entry = {"role": "assistant", "content": answer, "activity": steps, "sources": sources,
+                 "error": error, "analysis": analysis,
+                 # Rating needs an answer and the trace id (sent only when LangSmith is on).
+                 "run_id": done.get("run_id") if answer and not error else None,
+                 "feedback_token": done.get("feedback_token")}
+        show_feedback(entry)
+    messages.append(entry)
 
 if messages:
     col1, col2 = st.columns(2)

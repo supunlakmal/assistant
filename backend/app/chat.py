@@ -5,7 +5,8 @@ Event types (each `data:` is JSON):
     token    {"text"}                                                        answer, piece by piece
     sources  {"sources": [...]}                                              citations
     error    {"detail", "request_id"}                                        safe message, stream ends
-    done     {"request_id", "conversation_id"}                               always last
+    done     {"request_id", "conversation_id", "run_id"?, "feedback_token"?} always last
+             (run_id + feedback_token when tracing is on: rate the answer, app/feedback.py)
 
 Errors after the stream has started can't change the HTTP status any more, so
 they are sent as an `error` event with the same safe message and request id the
@@ -30,9 +31,11 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field, field_validator
 
 from app import config as app_config
+from app import tracing
 from app.agents.graph import get_graph
 from app.auth import User
 from app.errors import GENERIC_ERROR, AppError
+from app.feedback import feedback_token
 from app.logging_config import request_id_var
 from app.rate_limit import rate_limited
 from app.rbac import Permission
@@ -95,8 +98,10 @@ def turn_input(user: User, message: str) -> dict:
 async def chat_events(user: User, message: str, conversation_id: str) -> AsyncIterator[str]:
     request_id = request_id_var.get()
     trace = request_metadata(user, conversation_id=conversation_id)
+    run_id = str(uuid.uuid4())  # the LangSmith run id of this turn, for answer feedback
     config = {
         "run_name": "chat",
+        "run_id": run_id,
         "metadata": trace["metadata"],  # conversation_id groups the turns into a LangSmith thread
         "tags": trace["tags"],
         "configurable": {"thread_id": thread_id(user, conversation_id)},
@@ -112,7 +117,10 @@ async def chat_events(user: User, message: str, conversation_id: str) -> AsyncIt
     except Exception:
         log.exception("chat_failed")
         yield sse("error", {"detail": GENERIC_ERROR, "request_id": request_id})
-    yield sse("done", {"request_id": request_id, "conversation_id": conversation_id})
+    done = {"request_id": request_id, "conversation_id": conversation_id}
+    if tracing.enabled():  # feedback is stored on the LangSmith trace
+        done |= {"run_id": run_id, "feedback_token": feedback_token(user, run_id)}
+    yield sse("done", done)
 
 
 @router.post("/chat")

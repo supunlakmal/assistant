@@ -11,6 +11,7 @@ from app.auth import router as auth_router
 from app.chat import router as chat_router
 from app.config import LOG_FORMAT, LOG_LEVEL
 from app.errors import register_exception_handlers
+from app.feedback import router as feedback_router
 from app.logging_config import setup_logging
 from app.mcp_client import router as mcp_router
 from app.middleware import RequestContextMiddleware
@@ -46,6 +47,7 @@ app.add_middleware(
 # Added last, so it is the outermost middleware and wraps everything else.
 app.add_middleware(RequestContextMiddleware)
 app.include_router(auth_router)
+app.include_router(feedback_router)  # before chat: /chat/feedback
 app.include_router(chat_router)
 app.include_router(search_router)
 app.include_router(mcp_router)
