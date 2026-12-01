@@ -217,3 +217,31 @@ Every API call to a tool becomes one trace (`app/tracing.py`):
 - Failures are recorded on the trace (e.g. an MCP tool rejecting input).
 - Tracing never breaks a request: if LangSmith is unreachable the SDK logs a
   warning. Tests turn it off (`tests/conftest.py`).
+
+## LLM (Google Gemini, free tier)
+
+`app/llm.py`; set `GOOGLE_API_KEY` in `.env`. Check the setup with
+`python scripts/llm_check.py` (one call per tier, also traced in LangSmith).
+
+| Tier | Model (default) | Used for |
+|---|---|---|
+| `main` | `gemini-3.5-flash` | research synthesis, final answers |
+| `fast` | `gemini-3.5-flash-lite` | routing, supervisor, RLM sub-agents |
+
+**Model choice:** on the free tier (checked 2026-12-01) the `gemini-2.5-*` models are
+retired for new keys and Pro models have no free quota, so both tiers use 3.5 Flash
+models: the lite model where speed and call volume matter, the full Flash model
+where answer quality matters. Both are set in `.env`.
+
+**Free-tier protection** (every call goes through `llm.ainvoke`):
+
+1. **Pacing:** per-model token bucket (`GEMINI_MODEL_RPM`, `GEMINI_FAST_MODEL_RPM`);
+   calls wait for a slot instead of hitting Google's limit.
+2. **Retries:** 429s with a short `retryDelay`, 5xx and timeouts are retried with
+   backoff + jitter (`LLM_MAX_RETRIES`), using Google's suggested delay.
+3. **Cooldown:** a 429 asking to wait longer than `LLM_MAX_RETRY_WAIT_SECONDS` means
+   a daily quota is used up; that model is skipped until it resets.
+4. **Fallback:** the other tier's model answers if one can't (quota, outage,
+   retired model), so the assistant degrades instead of failing.
+5. **Safe failure:** if no model can answer → 503 `LLMUnavailableError`, with
+   "reached its AI usage limit" when the cause is quota. A bad key fails fast.

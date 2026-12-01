@@ -51,3 +51,17 @@ MCP_TIMEOUT_SECONDS = float(os.getenv("MCP_TIMEOUT_SECONDS", "10"))
 # Python analysis tool (sandboxed pandas): time limit per run, parallel runs.
 ANALYSIS_TIMEOUT_SECONDS = float(os.getenv("ANALYSIS_TIMEOUT_SECONDS", "5"))
 ANALYSIS_MAX_CONCURRENT = int(os.getenv("ANALYSIS_MAX_CONCURRENT", "4"))
+
+# LLM: Google Gemini. "main" model for research and answers, "fast" model for
+# routing and sub-agents. RPM values pace calls below the free-tier limits.
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or None
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+GEMINI_FAST_MODEL = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
+GEMINI_MODEL_RPM = float(os.getenv("GEMINI_MODEL_RPM", "5"))
+GEMINI_FAST_MODEL_RPM = float(os.getenv("GEMINI_FAST_MODEL_RPM", "10"))
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "3"))
+# A 429 asking to wait longer than this is treated as an exhausted (daily) quota.
+LLM_MAX_RETRY_WAIT_SECONDS = float(os.getenv("LLM_MAX_RETRY_WAIT_SECONDS", "30"))
+# How long a call may wait for its model's pacing slot before trying the fallback.
+LLM_MAX_QUEUE_SECONDS = float(os.getenv("LLM_MAX_QUEUE_SECONDS", "30"))
