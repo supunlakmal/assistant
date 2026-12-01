@@ -95,10 +95,12 @@ def test_retrieve_route_runs_all_three_agents(fakes):
     events = run_graph()
     assert agent_steps(events) == [
         ("guard", "start"), ("guard", "done"),
+        ("memory", "done"),
         ("supervisor", "start"), ("supervisor", "done"),
         ("retrieval", "start"), ("retrieval", "progress"), ("retrieval", "done"),
         ("response", "start"), ("response", "done"),
         ("validator", "start"), ("validator", "done"),
+        ("memory", "done"),
     ]
     tokens = "".join(e["text"] for e in events if e["type"] == "token")
     assert tokens == "Follow [RB-004 › Steps]."
@@ -124,8 +126,8 @@ def test_direct_route_skips_search(fakes):
     fakes.decision = "direct"
     events = run_graph("hi!")
     assert fakes.search_calls == []
-    assert [a for a, _ in agent_steps(events)] == ["guard", "guard", "supervisor", "supervisor", "response", "response",
-                                                 "validator", "validator"]
+    assert [a for a, _ in agent_steps(events)] == ["guard", "guard", "memory", "supervisor", "supervisor",
+                                                 "response", "response", "validator", "validator", "memory"]
     assert "doesn't need the internal documents" in fakes.answer_messages[0].content
 
 
@@ -296,3 +298,18 @@ def test_memory_survives_restart_with_sqlite(tmp_path, fakes):
     asyncio.run(turn("before restart"))
     asyncio.run(turn("after restart"))
     assert fakes.supervisor_messages[-1][1].content == "before restart"
+
+
+def test_memory_updates_are_shown(client, fakes):
+    headers = login(client)
+    first = parse_sse(client.post("/chat", json={"message": "pool full?"}, headers=headers).text)
+    loaded, saved = [d["detail"] for k, d in first if k == "agent" and d["agent"] == "memory"]
+    assert loaded == "New conversation: no earlier messages"
+    assert saved.startswith("Saved this turn (question + answer) · 2 messages stored")
+
+    conv = first[-1][1]["conversation_id"]
+    second = parse_sse(client.post("/chat", json={"message": "and then?", "conversation_id": conv},
+                                   headers=headers).text)
+    loaded, saved = [d["detail"] for k, d in second if k == "agent" and d["agent"] == "memory"]
+    assert loaded == "Loaded 2 earlier messages from this conversation · the last 2 go to the agents as context"
+    assert "4 messages stored" in saved

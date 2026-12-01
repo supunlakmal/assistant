@@ -108,6 +108,22 @@ For that example question, an analyst gets 8 incidents grouped into 4 root cause
 exact failed-transaction totals. A viewer gets 7, because the confidential incident is
 never read.
 
+### Memory design
+
+| Decision | Why |
+|---|---|
+| **LangGraph checkpointer** saves the graph state after every turn, keyed by `thread_id` | Memory is part of the graph, not a side store: every agent sees the same conversation and it is traced like everything else |
+| **SQLite** (`backend/data/memory.db`), opened at API start-up | Survives restarts with no extra service; swap for the Postgres checkpointer with several API workers |
+| `thread_id = hash(user) + conversation_id` | A user can only reach their own conversations, and no email is stored or traced |
+| **Only questions and answers** are stored, not retrieved documents | Small state; every turn retrieves fresh, role-filtered evidence instead of reusing old passages |
+| **Follow-ups rewritten** into standalone questions by the supervisor ("What's its burst limit?" → "What is BlueRiver's burst limit?") | Retrieval works on follow-ups without sending the whole history to the search |
+| **Window of 6 messages** in prompts, **cap of 20** stored (oldest dropped) | Enough context for a conversation while keeping free-tier token use and storage bounded |
+| Refused (guardrail) turns are stored with their sanitised text | Follow-ups keep context; card numbers are never stored |
+
+The activity panel shows 🧠 **Memory** at the start of a turn ("Loaded 4 earlier
+messages… the last 4 go to the agents as context") and at the end ("Saved this turn
+… 6 messages stored"). Long-term memory across conversations is not implemented.
+
 ---
 
 ## Quick start (Windows PowerShell)
@@ -162,7 +178,7 @@ salted PBKDF2 password hashes are stored in code (`backend/app/users.py`).
 # from the repo root, with each folder's .venv activated
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest -q                  # 268 tests; LLM, search and MCP are faked, so no keys are needed
+python -m pytest -q                  # 269 tests; LLM, search and MCP are faked, so no keys are needed
 
 cd ..\mcp_server
 pip install -r requirements-dev.txt
@@ -178,7 +194,7 @@ Log in as the **analyst** unless noted. Open the 🤖 activity panel to watch th
 | # | Ask | Shows |
 |---|---|---|
 | 1 | What should I do if the payment-switch connection pool is full? | Hybrid retrieval and an answer citing `[RB-004 › Steps]` |
-| 2 | *then:* What caused it last time? | Memory: the follow-up is rewritten as a standalone question ("Understood as …") |
+| 2 | *then:* What caused it last time? | Memory: 🧠 "Loaded 2 earlier messages…", the follow-up is rewritten as a standalone question ("Understood as …"), then 🧠 "Saved this turn" |
 | 3 | Summarize all outage reports related to payment failures during the last year and identify recurring root causes. | RLM research: plan, batches, parallel sub-agents, recursive aggregation |
 | 4 | Same as 3, logged in as **viewer** | RBAC on retrieval: 7 incidents instead of 8 |
 | 5 | Who is on call for card-auth-service, and is it healthy right now? | MCP tools agent with `[live: …]` citations |

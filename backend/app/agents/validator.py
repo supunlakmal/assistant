@@ -16,7 +16,9 @@ Guardrails for the two answer-level risks in the spec:
 - Invalid responses: an empty answer is replaced by a safe fallback message; an
   answer with retrieved sources but no citations at all is reported as ungrounded.
 
-The result appears in the activity panel ("Validation results") and the log.
+The result appears in the activity panel ("Validation results") and the log. As the
+last node, it also reports the memory update (the checkpointer saves the turn when
+the graph finishes).
 """
 import logging
 import re
@@ -25,7 +27,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import StreamWriter
 
-from app.agents.nodes import emit, node
+from app.agents.nodes import emit, memory_saved_detail, node
 from app.agents.state import ChatState
 
 log = logging.getLogger(__name__)
@@ -116,6 +118,8 @@ async def validate(state: ChatState, config: RunnableConfig, writer: StreamWrite
                   else "No citations needed for this answer")
         emit(writer, "validator", "done", detail)
 
+    # The checkpointer saves the state when this last node finishes.
+    emit(writer, "memory", "done", memory_saved_detail(len(state.get("messages") or [])))
     if not note:
         return {}
     writer({"type": "token", "text": note})

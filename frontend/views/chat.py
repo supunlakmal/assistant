@@ -16,7 +16,7 @@ import api
 
 AGENT_ICONS = {"guard": "🛡️", "supervisor": "🧭", "retrieval": "🔎", "research": "🔬",
                "tools": "🔌", "analysis": "📊", "response": "✍️",
-               "validator": "✅"}
+               "validator": "✅", "memory": "🧠"}
 LEVEL_BADGE = {"public": "🟢", "internal": "🔵", "confidential": "🔴"}
 EXAMPLES = [
     "What should I do if the payment-switch connection pool is full?",

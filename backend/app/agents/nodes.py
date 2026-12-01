@@ -75,6 +75,21 @@ def recent_history(state: ChatState) -> list:
     return previous[-app_config.CHAT_HISTORY_MESSAGES:] if app_config.CHAT_HISTORY_MESSAGES else []
 
 
+def memory_loaded_detail(state: ChatState) -> str:
+    """Activity-panel text for what the conversation memory contributes to this turn."""
+    earlier = len(state.get("messages") or []) - 1
+    if earlier <= 0:
+        return "New conversation: no earlier messages"
+    used = len(recent_history(state))
+    return (f"Loaded {earlier} earlier message{'s' if earlier != 1 else ''} from this conversation"
+            f" · the last {used} go to the agents as context")
+
+
+def memory_saved_detail(stored: int) -> str:
+    return (f"Saved this turn (question + answer) · {stored} messages stored for this conversation"
+            f" (max {app_config.MEMORY_MAX_STORED_MESSAGES}; oldest are dropped beyond that)")
+
+
 def search_question(state: ChatState) -> str:
     return state.get("standalone_question") or state["question"]
 
@@ -102,6 +117,9 @@ async def guard(state: ChatState, config: RunnableConfig, writer: StreamWriter) 
         writer({"type": "token", "text": verdict.refusal})
         update["answer"] = verdict.refusal
         update["messages"] = [*update.get("messages", []), AIMessage(verdict.refusal), *trim_memory(state)]
+        # The question (sanitised) and the refusal are remembered, so follow-ups have context.
+        stored = min(len(state.get("messages") or []) + 1, app_config.MEMORY_MAX_STORED_MESSAGES)
+        emit(writer, "memory", "done", f"Saved the refused turn · {stored} messages stored for this conversation")
         return update
     detail = "Passed" if verdict.action == "allow" else "Flagged: " + "; ".join(verdict.reasons)
     emit(writer, "guard", "done", detail, rules=verdict.rules)
@@ -124,6 +142,7 @@ class Route(BaseModel):
 
 @node
 async def supervisor(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:
+    emit(writer, "memory", "done", memory_loaded_detail(state))
     emit(writer, "supervisor", "start", "Deciding how to handle the question")
     try:
         route: Route = await llm.ainvoke(

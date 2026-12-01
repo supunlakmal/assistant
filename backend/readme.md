@@ -289,6 +289,11 @@ message + `request_id`), `done` (always last).
   `MEMORY_MAX_STORED_MESSAGES` are stored. Threads are keyed by a hash of the user
   plus the conversation id, so nobody can continue someone else's conversation and
   no email reaches the store or LangSmith. `DELETE /chat/{conversation_id}` forgets one.
+- **Memory in the activity panel:** 🧠 **Memory** shows what was loaded at the start
+  ("Loaded 4 earlier messages from this conversation · the last 4 go to the agents as
+  context", or "New conversation") and what was saved at the end ("Saved this turn
+  (question + answer) · 6 messages stored…"). A refused message is saved too, so a
+  follow-up still has context.
 - Python 3.10 note: async LangGraph nodes are wrapped (`nodes.node`) to set the run
   context explicitly, which 3.11+ does automatically.
 
