@@ -165,6 +165,23 @@ streamlit run app.py          # http://localhost:8501
 
 `.env` files hold secrets and are gitignored. Only `.env.example` files are committed.
 
+### Or try it in Google Colab (nothing to install)
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
+
+1. Open the notebook with the badge above.
+2. In the 🔑 **Secrets** panel, add `GOOGLE_API_KEY` and `PINECONE_API_KEY`, and optionally
+   `LANGSMITH_API_KEY`. Turn on **Notebook access** for each one.
+3. Choose **Runtime → Run all**. The notebook installs the dependencies, loads the documents
+   into your Pinecone index and starts the three services. It then prints a temporary
+   `trycloudflare.com` link to the chat, with the demo logins.
+
+Limits:
+- Colab has no Docker, so the services run as background processes.
+- The link is public while the session runs.
+- Colab stops idle sessions, and conversation memory is lost when the session stops.
+- LLM calls use your own Gemini free-tier quota.
+
 ### Or run everything with Docker Compose
 
 Create `backend/.env` and `mcp_server/.env` from their `.env.example` files as above
@@ -334,6 +351,7 @@ backend/   FastAPI app (app/), agents (app/agents/), scripts (ingest, checks), t
 frontend/  Streamlit app: chat, search, MCP, analytics, access and admin pages
 mcp_server/ MCP enterprise-data server with mock data (data.json) and tests
 docker-compose.yml  all three services (each folder has its Dockerfile)
+notebooks/ run_in_colab.ipynb: runs the whole stack in Google Colab
 data/      Knowledge-base documents: incidents, runbooks, architecture, policies,
            product specs, meeting notes
 ```
