@@ -71,3 +71,10 @@ LLM_MAX_QUEUE_SECONDS = float(os.getenv("LLM_MAX_QUEUE_SECONDS", "30"))
 MEMORY_DB_PATH = Path(os.getenv("MEMORY_DB_PATH", Path(__file__).resolve().parent.parent / "data" / "memory.db"))
 CHAT_HISTORY_MESSAGES = int(os.getenv("CHAT_HISTORY_MESSAGES", "6"))
 MEMORY_MAX_STORED_MESSAGES = int(os.getenv("MEMORY_MAX_STORED_MESSAGES", "20"))
+
+# Research agent (RLM): max documents read per request, batch size per sub-agent
+# (documents and characters), and how many notes one aggregation call merges.
+RLM_MAX_DOCUMENTS = int(os.getenv("RLM_MAX_DOCUMENTS", "24"))
+RLM_BATCH_DOCS = int(os.getenv("RLM_BATCH_DOCS", "4"))
+RLM_BATCH_CHARS = int(os.getenv("RLM_BATCH_CHARS", "8000"))
+RLM_FAN_IN = int(os.getenv("RLM_FAN_IN", "6"))

@@ -284,3 +284,36 @@ message + `request_id`), `done` (always last).
   no email reaches the store or LangSmith. `DELETE /chat/{conversation_id}` forgets one.
 - Python 3.10 note: async LangGraph nodes are wrapped (`nodes.node`) to set the run
   context explicitly, which 3.11+ does automatically.
+
+## Research agent (Recursive Language Model pattern)
+
+For questions that span many documents ("Summarize all payment outages in the last
+year and identify recurring root causes"), the supervisor routes to the research
+agent (`app/agents/research.py`) instead of plain retrieval:
+
+```
+decompose (fast) -> gather -> batch -> sub-agents x N (fast, parallel) -> aggregate (recursive) -> synthesize (main)
+```
+
+1. **Decompose:** the question becomes 2-5 sub-questions, metadata filters (document
+   types, `created_after` computed from today's date, departments) and an extraction goal.
+2. **Gather:** every document matching the filters (complete coverage) plus hybrid-search
+   hits for each sub-question, limited to the user's role (`app/corpus.py`). Read whole,
+   at most `RLM_MAX_DOCUMENTS`.
+3. **Batch:** `RLM_BATCH_DOCS` documents / `RLM_BATCH_CHARS` characters per sub-agent.
+4. **Sub-agents:** one structured call per batch: per document relevant or not, summary,
+   facts with exact numbers, a category. Invented doc ids are dropped.
+5. **Aggregate:** if there are more notes than `RLM_FAN_IN`, groups are merged by further
+   calls, recursively (tree reduction), until they fit.
+6. **Synthesize:** the response agent writes the report from the notes, citing `[DOC-ID]`.
+
+Each step appears in the activity panel and as its own LangSmith run (`rlm_decompose`,
+`rlm_subagent_batch_N`, `rlm_aggregate_lL_gG`). A failed batch is reported as unread
+instead of stopping the research. On the free tier the sub-agent calls are paced by the
+LLM layer, so "parallel" calls are spread over a few seconds each; a research answer
+takes about 45 s.
+
+Result for the example above (analyst): 8 incidents since one year ago, grouped as
+gateway timeouts (3), connection pool exhaustion (2), certificate expiry (2) and a
+configuration error (1), with exact failed-transaction totals. A viewer gets 7: the
+confidential incident is never read.

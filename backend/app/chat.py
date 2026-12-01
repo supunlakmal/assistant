@@ -83,6 +83,7 @@ def turn_input(user: User, message: str) -> dict:
         "queries": [],
         "sources": [],
         "retrieval_error": None,
+        "research_notes": "",
         "answer": "",
     }
 

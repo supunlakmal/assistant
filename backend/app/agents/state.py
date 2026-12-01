@@ -36,12 +36,14 @@ class ChatState(TypedDict, total=False):
     # Conversation memory (persisted by the checkpointer)
     messages: Annotated[list[AnyMessage], add_messages]
     # Supervisor
-    route: Literal["retrieve", "direct"]
+    route: Literal["retrieve", "research", "direct"]
     route_reason: str
     standalone_question: str  # the question rewritten to make sense without the history
     # Retrieval agent
     queries: list[str]
     sources: list[Source]
     retrieval_error: str | None
+    # Research agent (RLM): aggregated notes from the sub-agents
+    research_notes: str
     # Response agent
     answer: str

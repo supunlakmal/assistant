@@ -12,13 +12,15 @@ import streamlit as st
 
 import api
 
-AGENT_ICONS = {"supervisor": "🧭", "retrieval": "🔎", "response": "✍️"}
+AGENT_ICONS = {"supervisor": "🧭", "retrieval": "🔎", "research": "🔬", "response": "✍️"}
 LEVEL_BADGE = {"public": "🟢", "internal": "🔵", "confidential": "🔴"}
 EXAMPLES = [
     "What should I do if the payment-switch connection pool is full?",
     "How do I fail over card processing to the secondary processor?",
     "How long do we keep transaction records?",
     "Why did the QR payments certificate expire if renewal was automated?",
+    "Summarize all payment outages in the last year and identify recurring root causes.",
+    "Compare the incidents caused by certificate expiry: what went wrong each time?",
 ]
 
 st.title("💬 Chat")

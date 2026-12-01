@@ -10,6 +10,7 @@ what it is doing, which the API forwards to the UI's agent activity panel:
 
 Failures degrade instead of crashing the chat where that is safe:
 - supervisor LLM fails      -> route to retrieval (the safe default)
+- (research agent failures: see app/agents/research.py)
 - query rewriting fails     -> search with the original question
 - search fails              -> the answer says search is unavailable, no guessing
 - response LLM fails        -> the error propagates; the API sends a safe error event
@@ -75,7 +76,7 @@ def search_question(state: ChatState) -> str:
 # --- supervisor ----------------------------------------------------------------
 
 class Route(BaseModel):
-    decision: Literal["retrieve", "direct"] = Field(description="How to handle the message")
+    decision: Literal["retrieve", "research", "direct"] = Field(description="How to handle the message")
     reason: str = Field(description="One short sentence")
     standalone_question: str = Field(
         description="The latest message rewritten to be understandable without the conversation"
@@ -100,7 +101,8 @@ async def supervisor(state: ChatState, config: RunnableConfig, writer: StreamWri
         log.warning("supervisor_fallback", extra={"error": exc.internal_detail[:200]})
         decision, reason = "retrieve", "Routing unavailable; searching the documents to be safe."
         standalone = state["question"]
-    label = "search the documents" if decision == "retrieve" else "answer directly"
+    label = {"retrieve": "search the documents", "research": "research across many documents",
+             "direct": "answer directly"}[decision]
     detail = f"Will {label}: {reason}"
     if standalone != state["question"]:
         detail += f' · Understood as: "{standalone}"'
@@ -109,7 +111,7 @@ async def supervisor(state: ChatState, config: RunnableConfig, writer: StreamWri
 
 
 def route_after_supervisor(state: ChatState) -> str:
-    return "retrieval" if state.get("route") == "retrieve" else "response"
+    return {"retrieve": "retrieval", "research": "research"}.get(state.get("route"), "response")
 
 
 # --- retrieval agent -------------------------------------------------------------
@@ -188,10 +190,15 @@ def format_documents(sources: list[Source]) -> str:
 
 def build_response_messages(state: ChatState) -> list:
     today = date.today().isoformat()
-    if state.get("route") != "retrieve":
+    route = state.get("route")
+    if route not in ("retrieve", "research"):
         system = prompts.NO_SEARCH.format(today=today)
     elif state.get("retrieval_error"):
         system = prompts.SEARCH_UNAVAILABLE
+    elif route == "research":
+        system = prompts.RESEARCH_RESPONSE.format(
+            today=today, role=state["role"],
+            notes=state.get("research_notes") or "(no relevant documents found)")
     else:
         documents = format_documents(state.get("sources") or []) or "(no matching documents found)"
         system = prompts.RESPONSE.format(today=today, role=state["role"], documents=documents)
