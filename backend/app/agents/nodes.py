@@ -20,12 +20,13 @@ import logging
 from datetime import date
 from typing import Literal
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import var_child_runnable_config
 from langgraph.types import StreamWriter
 from pydantic import BaseModel, Field
 
+from app import config as app_config
 from app import llm, search
 from app.agents import prompts
 from app.agents.state import ChatState, Source
@@ -60,11 +61,25 @@ def emit(writer: StreamWriter, agent: str, status: str, detail: str = "", **data
     writer({"type": "agent", "agent": agent, "status": status, "detail": detail, **data})
 
 
+def recent_history(state: ChatState) -> list:
+    """Earlier turns to show the LLM: the last CHAT_HISTORY_MESSAGES messages before
+    the current question (kept short to save free-tier tokens)."""
+    previous = (state.get("messages") or [])[:-1]  # the last one is the current question
+    return previous[-app_config.CHAT_HISTORY_MESSAGES:] if app_config.CHAT_HISTORY_MESSAGES else []
+
+
+def search_question(state: ChatState) -> str:
+    return state.get("standalone_question") or state["question"]
+
+
 # --- supervisor ----------------------------------------------------------------
 
 class Route(BaseModel):
     decision: Literal["retrieve", "direct"] = Field(description="How to handle the message")
     reason: str = Field(description="One short sentence")
+    standalone_question: str = Field(
+        description="The latest message rewritten to be understandable without the conversation"
+    )
 
 
 @node
@@ -72,20 +87,25 @@ async def supervisor(state: ChatState, config: RunnableConfig, writer: StreamWri
     emit(writer, "supervisor", "start", "Deciding how to handle the question")
     try:
         route: Route = await llm.ainvoke(
-            [SystemMessage(prompts.SUPERVISOR), HumanMessage(state["question"])],
+            [SystemMessage(prompts.SUPERVISOR), *recent_history(state), HumanMessage(state["question"])],
             tier="fast",
             build=lambda m: m.with_structured_output(Route),
             run_name="supervisor_decision",
             parent_config=config,
         )
         decision, reason = route.decision, route.reason
+        standalone = route.standalone_question.strip() or state["question"]
     except AppError as exc:
         # Can't decide: searching is the safe default (the answer stays grounded).
         log.warning("supervisor_fallback", extra={"error": exc.internal_detail[:200]})
         decision, reason = "retrieve", "Routing unavailable; searching the documents to be safe."
+        standalone = state["question"]
     label = "search the documents" if decision == "retrieve" else "answer directly"
-    emit(writer, "supervisor", "done", f"Will {label}: {reason}", route=decision)
-    return {"route": decision, "route_reason": reason}
+    detail = f"Will {label}: {reason}"
+    if standalone != state["question"]:
+        detail += f' · Understood as: "{standalone}"'
+    emit(writer, "supervisor", "done", detail, route=decision, standalone_question=standalone)
+    return {"route": decision, "route_reason": reason, "standalone_question": standalone}
 
 
 def route_after_supervisor(state: ChatState) -> str:
@@ -124,7 +144,7 @@ def select_sources(results: list[search.SearchResult]) -> list[Source]:
 
 @node
 async def retrieval(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:
-    question = state["question"]
+    question = search_question(state)
     emit(writer, "retrieval", "start", "Planning search queries")
     try:
         planned: Queries = await llm.ainvoke(
@@ -175,7 +195,7 @@ def build_response_messages(state: ChatState) -> list:
     else:
         documents = format_documents(state.get("sources") or []) or "(no matching documents found)"
         system = prompts.RESPONSE.format(today=today, role=state["role"], documents=documents)
-    return [SystemMessage(system), HumanMessage(state["question"])]
+    return [SystemMessage(system), *recent_history(state), HumanMessage(state["question"])]
 
 
 @node
@@ -192,4 +212,12 @@ async def response(state: ChatState, config: RunnableConfig, writer: StreamWrite
     if sources:
         writer({"type": "sources", "sources": sources})
     emit(writer, "response", "done", f"Answer written ({len(answer.split())} words)")
-    return {"answer": answer}
+    return {"answer": answer, "messages": [AIMessage(answer), *trim_memory(state)]}
+
+
+def trim_memory(state: ChatState) -> list[RemoveMessage]:
+    """Remove the oldest messages beyond MEMORY_MAX_STORED_MESSAGES (+1 for the
+    answer being added), so a long conversation doesn't grow without bound."""
+    stored = state.get("messages") or []
+    excess = len(stored) + 1 - app_config.MEMORY_MAX_STORED_MESSAGES
+    return [RemoveMessage(id=m.id) for m in stored[:max(0, excess)] if m.id]

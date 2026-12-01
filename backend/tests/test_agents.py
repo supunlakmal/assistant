@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app import llm, rate_limit, search
 from app.agents import nodes, prompts
 from app.agents.graph import build_graph
+from langchain_core.messages import AIMessage, HumanMessage
 from app.errors import LLMUnavailableError, VectorStoreUnavailableError
 from app.main import app
 from app.rate_limit import RateLimiter
@@ -28,7 +29,9 @@ class Fakes:
     """Configurable fake LLM + search, recording what the agents asked for."""
 
     def __init__(self):
-        self.route = nodes.Route(decision="retrieve", reason="about bank systems")
+        self.decision = "retrieve"
+        self.standalone = None  # None: echo the question
+        self.supervisor_messages = []
         self.queries = nodes.Queries(queries=["pool full", "connection pool runbook"])
         self.supervisor_error = None
         self.planner_error = None
@@ -40,9 +43,11 @@ class Fakes:
 
     async def ainvoke(self, messages, *, tier, build=None, run_name=None, parent_config=None):
         if run_name == "supervisor_decision":
+            self.supervisor_messages.append(messages)
             if self.supervisor_error:
                 raise self.supervisor_error
-            return self.route
+            return nodes.Route(decision=self.decision, reason="test",
+                               standalone_question=self.standalone or messages[-1].content)
         if self.planner_error:
             raise self.planner_error
         return self.queries
@@ -73,7 +78,8 @@ def fakes(monkeypatch):
 def run_graph(question="pool full?", role="viewer"):
     async def go():
         events = []
-        async for e in build_graph().astream({"question": question, "role": role}, stream_mode="custom"):
+        state = {"question": question, "role": role, "messages": [HumanMessage(question)]}
+        async for e in build_graph().astream(state, stream_mode="custom"):
             events.append(e)
         return events
     return asyncio.run(go())
@@ -113,7 +119,7 @@ def test_documents_are_in_the_prompt_as_data(fakes):
 
 
 def test_direct_route_skips_search(fakes):
-    fakes.route = nodes.Route(decision="direct", reason="greeting")
+    fakes.decision = "direct"
     events = run_graph("hi!")
     assert fakes.search_calls == []
     assert [a for a, _ in agent_steps(events)] == ["supervisor", "supervisor", "response", "response"]
@@ -196,3 +202,94 @@ def test_chat_requires_login_and_valid_message(client):
     headers = login(client)
     assert client.post("/chat", json={"message": "   "}, headers=headers).status_code == 422
     assert client.post("/chat", json={"message": "x" * 2001}, headers=headers).status_code == 422
+
+
+# --- conversation memory ----------------------------------------------------------
+
+def chat(client, headers, message, conversation_id=None):
+    body = {"message": message}
+    if conversation_id:
+        body["conversation_id"] = conversation_id
+    events = parse_sse(client.post("/chat", json=body, headers=headers).text)
+    return events, events[-1][1]["conversation_id"]
+
+
+def test_follow_up_sees_history_and_searches_standalone_question(client, fakes):
+    headers = login(client)
+    _, conv = chat(client, headers, "How do I fail over to BlueRiver?")
+    fakes.standalone = "What is BlueRiver's burst limit?"
+    events, conv2 = chat(client, headers, "What's its burst limit?", conv)
+    assert conv2 == conv
+    history = fakes.supervisor_messages[-1]
+    assert [type(m).__name__ for m in history] == ["SystemMessage", "HumanMessage", "AIMessage", "HumanMessage"]
+    assert history[1].content == "How do I fail over to BlueRiver?"
+    # Retrieval plans from the rewritten question; the activity panel shows it.
+    supervisor_done = next(d for k, d in events if k == "agent" and d["agent"] == "supervisor" and d["status"] == "done")
+    assert "Understood as" in supervisor_done["detail"]
+    # The answer prompt also gets the history.
+    assert any(isinstance(m, AIMessage) for m in fakes.answer_messages)
+
+
+def test_new_conversation_has_no_history(client, fakes):
+    headers = login(client)
+    _, conv1 = chat(client, headers, "first question")
+    _, conv2 = chat(client, headers, "unrelated")
+    assert conv1 != conv2
+    assert len(fakes.supervisor_messages[-1]) == 2  # system + the question only
+
+
+def test_other_user_cannot_continue_my_conversation(client, fakes):
+    _, conv = chat(client, login(client), "my private question")
+    analyst = login(client, "analyst@assistant.example", "Analyst123!")
+    chat(client, analyst, "what did I ask before?", conv)
+    assert len(fakes.supervisor_messages[-1]) == 2  # same id, different user: empty thread
+
+
+def test_delete_conversation_forgets_it(client, fakes):
+    headers = login(client)
+    _, conv = chat(client, headers, "remember this")
+    assert client.delete(f"/chat/{conv}", headers=headers).status_code == 204
+    chat(client, headers, "and now?", conv)
+    assert len(fakes.supervisor_messages[-1]) == 2
+
+
+def test_invalid_conversation_id_is_rejected(client):
+    headers = login(client)
+    resp = client.post("/chat", json={"message": "hi", "conversation_id": "../../etc"}, headers=headers)
+    assert resp.status_code == 422
+
+
+def test_history_window_limits_prompt_size(client, fakes, monkeypatch):
+    monkeypatch.setattr(nodes.app_config, "CHAT_HISTORY_MESSAGES", 2)
+    headers = login(client)
+    _, conv = chat(client, headers, "q1")
+    for q in ("q2", "q3"):
+        chat(client, headers, q, conv)
+    sent = fakes.supervisor_messages[-1]
+    assert [m.content for m in sent[1:]] == ["q2", "Follow [RB-004 › Steps].", "q3"]
+
+
+def test_trim_memory_removes_oldest(monkeypatch):
+    monkeypatch.setattr(nodes.app_config, "MEMORY_MAX_STORED_MESSAGES", 3)
+    stored = [HumanMessage("a", id="1"), AIMessage("b", id="2"), HumanMessage("c", id="3")]
+    removed = nodes.trim_memory({"messages": stored})
+    assert [r.id for r in removed] == ["1"]  # 3 stored + 1 new answer -> drop 1
+
+
+def test_memory_survives_restart_with_sqlite(tmp_path, fakes):
+    """Two separate graph instances over the same SQLite file = a server restart."""
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    db = str(tmp_path / "memory.db")
+    cfg = {"configurable": {"thread_id": "user:conv"}}
+
+    async def turn(question):
+        async with AsyncSqliteSaver.from_conn_string(db) as saver:
+            graph = build_graph(saver)
+            state = {"question": question, "role": "viewer", "messages": [HumanMessage(question)]}
+            async for _ in graph.astream(state, config=cfg, stream_mode="custom"):
+                pass
+
+    asyncio.run(turn("before restart"))
+    asyncio.run(turn("after restart"))
+    assert fakes.supervisor_messages[-1][1].content == "before restart"

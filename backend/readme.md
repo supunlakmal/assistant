@@ -273,5 +273,14 @@ message + `request_id`), `done` (always last).
   quota used up → `error` event with the friendly quota message.
 - **Tracing:** one LangSmith trace per message: `chat` → nodes → LLM calls and
   `knowledge_search` → `embed` / `pinecone_query`.
+- **Conversation memory:** send the `conversation_id` from the `done` event with the
+  next message. The graph's checkpointer (SQLite, `MEMORY_DB_PATH`, default
+  `backend/data/memory.db`, gitignored) saves the conversation after every turn, so it
+  survives restarts. The supervisor rewrites follow-ups into standalone questions
+  ("What's its burst limit?" → "What is BlueRiver's burst limit?") before retrieval.
+  Only the last `CHAT_HISTORY_MESSAGES` messages go into prompts and at most
+  `MEMORY_MAX_STORED_MESSAGES` are stored. Threads are keyed by a hash of the user
+  plus the conversation id, so nobody can continue someone else's conversation and
+  no email reaches the store or LangSmith. `DELETE /chat/{conversation_id}` forgets one.
 - Python 3.10 note: async LangGraph nodes are wrapped (`nodes.node`) to set the run
   context explicitly, which 3.11+ does automatically.

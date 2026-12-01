@@ -2,8 +2,11 @@
 
 While an answer is being prepared, the agent activity panel shows each step live
 (supervisor -> retrieval -> response), and the answer streams in as it is written.
-Sources are listed under the answer. The conversation shown here is kept in this
-browser session; the backend will get its own conversation memory in a later step.
+Sources are listed under the answer.
+
+Memory lives on the backend: this page only keeps the `conversation_id` it got
+from the first answer and sends it with every follow-up, plus a copy of the
+messages to display.
 """
 import streamlit as st
 
@@ -82,7 +85,10 @@ if question:
         answer_box = st.empty()
         answer, steps, sources, error = "", [], [], None
 
-        for event, data in api.sse_events("/chat", {"message": question}):
+        payload = {"message": question}
+        if st.session_state.get("conversation_id"):
+            payload["conversation_id"] = st.session_state.conversation_id
+        for event, data in api.sse_events("/chat", payload):
             if event == "agent":
                 line = activity_line(data)
                 steps.append(line)
@@ -95,6 +101,8 @@ if question:
                 sources = data["sources"]
             elif event == "error":
                 error = api.describe_error(data)
+            elif event == "done":
+                st.session_state.conversation_id = data.get("conversation_id")
             elif event == "http_error":
                 if data["status"] == 429:
                     error = f"⏳ {api.describe_error(data)}"
@@ -114,6 +122,15 @@ if question:
     messages.append({"role": "assistant", "content": answer, "activity": steps,
                      "sources": sources, "error": error})
 
-if messages and st.button("🗑️ Clear conversation"):
-    st.session_state.chat_messages = []
-    st.rerun()
+if messages:
+    col1, col2 = st.columns(2)
+    if col1.button("➕ New conversation", width="stretch"):
+        st.session_state.chat_messages = []
+        st.session_state.pop("conversation_id", None)
+        st.rerun()
+    if col2.button("🗑️ Delete this conversation", width="stretch",
+                   help="Removes it from the assistant's memory on the server"):
+        if conv := st.session_state.pop("conversation_id", None):
+            api.delete(f"/chat/{conv}")
+        st.session_state.chat_messages = []
+        st.rerun()

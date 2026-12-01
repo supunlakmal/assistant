@@ -1,7 +1,11 @@
+from contextlib import asynccontextmanager
+
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import config
+from app.agents.graph import use_checkpointer
 from app.analytics import router as analytics_router
 from app.auth import router as auth_router
 from app.chat import router as chat_router
@@ -16,7 +20,20 @@ from app.search import router as search_router
 
 setup_logging(LOG_LEVEL, LOG_FORMAT)
 
-app = FastAPI(title="Assistant API")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Open the SQLite conversation memory for the lifetime of the server."""
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    config.MEMORY_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(str(config.MEMORY_DB_PATH)) as saver:
+        use_checkpointer(saver)
+        yield
+
+
+app = FastAPI(title="Assistant API", lifespan=lifespan)
 register_exception_handlers(app)
 
 app.add_middleware(

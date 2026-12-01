@@ -65,3 +65,9 @@ LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "3"))
 LLM_MAX_RETRY_WAIT_SECONDS = float(os.getenv("LLM_MAX_RETRY_WAIT_SECONDS", "30"))
 # How long a call may wait for its model's pacing slot before trying the fallback.
 LLM_MAX_QUEUE_SECONDS = float(os.getenv("LLM_MAX_QUEUE_SECONDS", "30"))
+
+# Conversation memory: SQLite checkpoint file, how many earlier messages go into
+# prompts, and how many are stored per conversation.
+MEMORY_DB_PATH = Path(os.getenv("MEMORY_DB_PATH", Path(__file__).resolve().parent.parent / "data" / "memory.db"))
+CHAT_HISTORY_MESSAGES = int(os.getenv("CHAT_HISTORY_MESSAGES", "6"))
+MEMORY_MAX_STORED_MESSAGES = int(os.getenv("MEMORY_MAX_STORED_MESSAGES", "20"))

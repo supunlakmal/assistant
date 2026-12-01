@@ -3,8 +3,17 @@
 Security note: `role` is set by the API from the authenticated user and is only
 ever read by the agents. No node writes it, and nothing an LLM returns can change
 it, so a prompt can't talk the assistant into a higher access level.
+
+Memory: `messages` is the conversation (questions and answers only, no retrieved
+documents). It is saved per conversation by the LangGraph checkpointer and grows
+through the `add_messages` reducer; every other field is reset at the start of
+each turn by the API, so nothing from the previous turn's retrieval leaks into
+the next one.
 """
-from typing import Literal, TypedDict
+from typing import Annotated, Literal, TypedDict
+
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
 
 
 class Source(TypedDict):
@@ -24,9 +33,12 @@ class ChatState(TypedDict, total=False):
     # Input (set by the API)
     question: str
     role: str
+    # Conversation memory (persisted by the checkpointer)
+    messages: Annotated[list[AnyMessage], add_messages]
     # Supervisor
     route: Literal["retrieve", "direct"]
     route_reason: str
+    standalone_question: str  # the question rewritten to make sense without the history
     # Retrieval agent
     queries: list[str]
     sources: list[Source]

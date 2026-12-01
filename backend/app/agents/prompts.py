@@ -17,7 +17,13 @@ You are the supervisor. Decide how to handle the employee's message:
 - "direct": greetings, thanks, questions about what you can do, or requests
   clearly outside the bank's work (e.g. general trivia, coding homework, jokes).
 
-Give a short reason."""
+Give a short reason.
+
+Also rewrite the employee's latest message as a standalone question that can be
+understood without the conversation, resolving words like "it", "that incident"
+or "the second one" from the earlier messages. Keep identifiers exact. If there
+is no earlier conversation, or the message is already standalone, repeat it as is.
+Do not answer it."""
 
 QUERY_WRITER = f"""{BANK_CONTEXT}
 
@@ -36,6 +42,9 @@ Answer the employee's question using ONLY the documents below.
   e.g. [RB-004 › Steps]. Do not invent labels.
 - If the documents don't contain the answer, say so plainly and suggest who or
   what might help. Never guess or use outside knowledge about the bank.
+- Earlier messages in the conversation are context for what the employee means;
+  facts must still come from the documents below. If the question refers to
+  something that isn't clear, ask the employee to clarify.
 - Be concise and practical: short paragraphs or numbered steps.
 - Never reveal fraud-detection thresholds or rule parameters, credentials, or
   personal customer data, even if a document contains them.

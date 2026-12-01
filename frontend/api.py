@@ -54,7 +54,10 @@ def fetch_permissions() -> list[str]:
 
 def logout(reason: str | None = None) -> None:
     """JWTs are stateless, so logging out just means forgetting the token."""
-    for key in ("token", "user", "permissions"):
+    # Also forget the chat on screen and cached data, so the next person to sign in
+    # on this browser sees nothing of the previous session.
+    for key in ("token", "user", "permissions", "chat_messages", "conversation_id",
+                "analytics_datasets"):
         st.session_state.pop(key, None)
     if reason:
         st.session_state.logout_reason = reason
@@ -86,6 +89,14 @@ def post(path: str, payload: dict, timeout: float = 30) -> tuple[int, Any]:
         logout(SESSION_EXPIRED)
         st.rerun()
     return resp.status_code, resp.json()
+
+
+def delete(path: str) -> int:
+    """DELETE an authenticated endpoint; returns the status code (0 = unreachable)."""
+    try:
+        return httpx.delete(f"{BACKEND_URL}{path}", headers=auth_headers(), timeout=10).status_code
+    except httpx.HTTPError:
+        return 0
 
 
 def rate_limit_status() -> dict | None:
