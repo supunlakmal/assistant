@@ -1,7 +1,7 @@
 """The LangGraph graph.
 
     START -> guard --(blocked)--> END
-                   \\--> supervisor --(retrieve)--> retrieval --> response -> END
+                   \\--> supervisor --(retrieve)--> retrieval --> response -> validate -> END
                                    |--(research)--> research ---^
                                    |--(tools)-----> tools ------^  (or -> retrieval first)
                                    |--(analyze)---> analysis ---^  (or -> retrieval first)
@@ -11,7 +11,8 @@ The tools agent goes through retrieval when the question also needs documents;
 both tool agents do when the role lacks the tool's permission.
 
 The guard (app/guardrails.py) checks every message before any LLM sees it;
-a refused message never reaches the supervisor.
+a refused message never reaches the supervisor. After the response, the validator
+(app/agents/validator.py) checks the answer's citations against what was gathered.
 
 Conversation memory: the graph is compiled with a checkpointer, which saves the
 state after every turn under the conversation's `thread_id`. The API opens a
@@ -24,7 +25,7 @@ The tools (MCP) and analysis (Python sandbox) agents are in app/agents/tool_agen
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from app.agents import nodes, research, tool_agents
+from app.agents import nodes, research, tool_agents, validator
 from app.agents.state import ChatState
 
 _graph = None
@@ -39,6 +40,7 @@ def build_graph(checkpointer=None):
     graph.add_node("tools", tool_agents.tools)
     graph.add_node("analysis", tool_agents.analysis)
     graph.add_node("response", nodes.response)
+    graph.add_node("validate", validator.validate)
     graph.add_edge(START, "guard")
     graph.add_conditional_edges("guard", nodes.route_after_guard, {"supervisor": "supervisor", END: END})
     graph.add_conditional_edges(
@@ -51,7 +53,8 @@ def build_graph(checkpointer=None):
                                     {"retrieval": "retrieval", "response": "response"})
     graph.add_edge("retrieval", "response")
     graph.add_edge("research", "response")
-    graph.add_edge("response", END)
+    graph.add_edge("response", "validate")
+    graph.add_edge("validate", END)
     return graph.compile(checkpointer=checkpointer)
 
 

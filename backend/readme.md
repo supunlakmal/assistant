@@ -381,3 +381,22 @@ questions that need **computed numbers** to the analysis agent
 - **Tracing:** `plan_tool_calls` → `mcp.call_tool`, and `write_analysis_code_N` →
   `python_analysis`, nested under the chat trace.
 - Live timings on the free tier: about 14 s for either route.
+
+## Answer validation (hallucinated citations, invalid responses)
+
+The `validate` node (`app/agents/validator.py`) runs after the response agent, with
+no LLM call:
+
+- Every citation in the answer must match something gathered this turn: a retrieved
+  passage `[RB-004 › Steps]`, a retrieved or researched document `[INC-2026-017]`, a
+  tool that was actually called `[live: get_service]`, an analysis that ran
+  `[analysis]`, or a refused tool `[access denied]`. Several labels in one bracket and
+  spacing variants are handled; Markdown links and ordinary brackets are ignored.
+- A citation that matches nothing is **flagged in the answer** ("⚠️ Note: [RB-777 ›
+  Reboot] could not be matched to the sources…"), because the answer has already
+  streamed. The stored message in memory is replaced with the flagged version.
+- An empty answer is replaced by a polite fallback; an answer that has retrieved
+  sources but cites none is reported as ungrounded.
+- The activity panel shows ✅ **Validator**: "Citations verified: 5 of 5 match the
+  gathered sources", or the issues found. Issues are logged as `answer_validation`.
+- Tested in `tests/test_validator.py`.

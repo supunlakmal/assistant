@@ -22,6 +22,7 @@ Failures degrade instead of crashing the chat where that is safe:
 import asyncio
 import functools
 import logging
+import uuid
 from datetime import date
 from typing import Literal
 
@@ -296,7 +297,8 @@ async def response(state: ChatState, config: RunnableConfig, writer: StreamWrite
         log.warning("guardrail_output", extra={"removed": kinds, "role": state["role"]})
         emit(writer, "guard", "done", "Output check: removed " + ", ".join(k.replace("_", " ") for k in kinds))
     emit(writer, "response", "done", f"Answer written ({len(answer.split())} words)")
-    return {"answer": answer, "messages": [AIMessage(answer), *trim_memory(state)]}
+    # Explicit id: the validator may replace this message with a flagged version.
+    return {"answer": answer, "messages": [AIMessage(answer, id=uuid.uuid4().hex), *trim_memory(state)]}
 
 
 def trim_memory(state: ChatState) -> list[RemoveMessage]:

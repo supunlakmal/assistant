@@ -1,7 +1,7 @@
 """Chat screen (all roles): talk to the LangGraph agents through POST /chat (SSE).
 
 While an answer is being prepared, the agent activity panel shows each step live
-(guard -> supervisor -> retrieval / research / tools / analysis -> response), and
+(guard -> supervisor -> retrieval / research / tools / analysis -> response -> validator), and
 the answer streams in as it is written. Sources, and the code and result of a
 Python analysis, are shown under the answer.
 
@@ -15,7 +15,8 @@ import streamlit as st
 import api
 
 AGENT_ICONS = {"guard": "🛡️", "supervisor": "🧭", "retrieval": "🔎", "research": "🔬",
-               "tools": "🔌", "analysis": "📊", "response": "✍️"}
+               "tools": "🔌", "analysis": "📊", "response": "✍️",
+               "validator": "✅"}
 LEVEL_BADGE = {"public": "🟢", "internal": "🔵", "confidential": "🔴"}
 EXAMPLES = [
     "What should I do if the payment-switch connection pool is full?",
