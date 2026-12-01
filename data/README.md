@@ -27,10 +27,16 @@ document_type: incident          # incident | runbook | architecture | policy | 
 department: payments
 access_level: internal           # public | internal | confidential
 created_date: 2026-01-14
-service: payment-switch          # optional extra fields (incidents also have severity)
+service: payment-switch          # optional extra fields; incidents also have:
+severity: SEV1
+duration_minutes: 45
+failed_transactions: 22000
+root_cause_category: connection_pool_exhaustion
+payment_related: true
 ---
 ```
 
+Incident numbers in the header feed the Python analysis tool's `incidents` dataset.
 The loader is `backend/app/documents.py`. It validates every file, and the tests in
 `backend/tests/test_documents.py` check the corpus.
 

@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from app.auth import User
+from app.analytics import router as analytics_router
 from app.auth import router as auth_router
 from app.config import LOG_FORMAT, LOG_LEVEL
 from app.errors import register_exception_handlers
@@ -36,6 +37,7 @@ app.add_middleware(RequestContextMiddleware)
 app.include_router(auth_router)
 app.include_router(search_router)
 app.include_router(mcp_router)
+app.include_router(analytics_router)
 app.include_router(screens_router)
 app.include_router(rate_limit_router)
 

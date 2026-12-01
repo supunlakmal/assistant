@@ -163,3 +163,33 @@ match `mcp_server/.env`.
 Both need the `mcp` permission (analyst, admin) and count against the rate limit.
 Errors: MCP server down, unreachable or rejecting the token → 502; slower than
 `MCP_TIMEOUT_SECONDS` → 504; bad tool input → 400 with the tool's message.
+
+## Python analysis tool (sandbox)
+
+`POST /analytics/run` (permission `analytics`) runs a short pandas snippet over the
+`incidents` dataset and returns a table or value. `GET /analytics/datasets`
+describes the columns. The dataset comes from the incident documents' metadata
+(`duration_minutes`, `failed_transactions`, `root_cause_category`,
+`payment_related`) and is limited to the access levels of the caller's role.
+
+```json
+{"code": "result = incidents.groupby('root_cause_category')['failed_transactions'].sum()"}
+```
+
+The code is treated as untrusted (later it will be written by an LLM):
+
+1. **Static check** (`app/sandbox.py`) before anything runs: only `pandas`, `numpy`,
+   `math`, `statistics`, `datetime` and `collections` can be imported; no `open`,
+   `eval`, `exec`, `getattr`, `__import__`; no `_private` / dunder attributes; no file
+   or eval methods (`read_*`, `to_csv`, `np.load`, ...) or frame internals
+   (`gi_frame`, `f_globals`, ...). Rejected code → 400 with the reason and line.
+2. **Separate process** (`app/sandbox_runner.py`): `python -I`, an empty environment
+   (no API keys to read), an empty temporary working directory.
+3. **Restricted runtime** in the child: a small set of safe builtins and an import
+   function with the same allowlist (tested on its own, without layer 1).
+4. **Limits:** `ANALYSIS_TIMEOUT_SECONDS` (default 5, the process is killed → 504),
+   `ANALYSIS_MAX_CONCURRENT` runs at once, 500 result rows, 10 KB of printed output.
+
+An error raised by the snippet itself is returned as `{"ok": false, "error": ...}`
+so an agent can fix its code and retry. Known limit: no memory cap on Windows; in
+Docker, the container memory limit covers it.
