@@ -1,0 +1,12 @@
+# Build context for backend/Dockerfile is the repo root: send only what it needs.
+**/.venv/
+**/.env
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/*.db
+.git/
+backend/data/
+backend/tests/
+frontend/
+mcp_server/

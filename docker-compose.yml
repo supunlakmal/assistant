@@ -1,0 +1,54 @@
+# Meridian Assistant: all three services with one command.
+#
+#   docker compose up --build        then open http://localhost:8501
+#
+# Secrets come from the same files as the local setup (never baked into images):
+#   backend/.env      (JWT_SECRET, PINECONE_API_KEY, GOOGLE_API_KEY, LANGSMITH_*, MCP_API_TOKEN)
+#   mcp_server/.env   (MCP_API_TOKEN, the same value)
+# The settings under `environment:` override those files for the container network.
+
+services:
+  mcp:
+    build: ./mcp_server
+    env_file: mcp_server/.env
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8100"
+      MCP_ALLOWED_HOSTS: "mcp:*,127.0.0.1:*,localhost:*"
+    # No published port: only the backend can reach it, on the internal network.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8100), 2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: backend/.env
+    environment:
+      MCP_SERVER_URL: http://mcp:8100/mcp
+    volumes:
+      - memory:/app/backend/data   # conversation memory survives restarts
+    ports:
+      - "127.0.0.1:8000:8000"      # API + Swagger UI at http://localhost:8000/docs
+    depends_on:
+      mcp:
+        condition: service_started  # the backend degrades gracefully if MCP is down
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  memory:

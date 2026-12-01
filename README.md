@@ -165,6 +165,26 @@ streamlit run app.py          # http://localhost:8501
 
 `.env` files hold secrets and are gitignored. Only `.env.example` files are committed.
 
+### Or run everything with Docker Compose
+
+Create `backend/.env` and `mcp_server/.env` from their `.env.example` files as above
+(and run `python scripts/ingest.py` once if the Pinecone index is empty), then:
+
+```powershell
+docker compose up --build      # first build takes a few minutes
+```
+
+Open http://localhost:8501 (API and Swagger at http://localhost:8000/docs).
+
+- Three containers: `mcp`, `backend`, `frontend`. Each runs as a non-root user.
+- Secrets are read from the `.env` files at start-up and never copied into the images.
+- The MCP server has **no published port**, so only the backend can reach it, over the
+  internal network, with the bearer token. Ports are bound to `127.0.0.1` only.
+- Conversation memory is kept in a named volume (`memory`) and survives restarts.
+- The frontend waits for the backend's health check.
+- `docker compose stop mcp` shows the MCP failure handling;
+  `docker compose down` stops everything (add `-v` to also delete the memory).
+
 ### Demo users
 
 Authentication uses hard-coded users with stateless JWTs (assignment Option A). Only
@@ -235,6 +255,7 @@ trace per message, with each agent, LLM call, search and tool call nested inside
 | RBAC | `backend/app/rbac.py`, `auth.py` | Checked on every route **and** inside the agents; the role comes from the server, never from the token or the LLM |
 | Rate limiting | `backend/app/rate_limit.py` | Per-user token bucket, 429 + `Retry-After` |
 | Error handling and logging | `backend/app/errors.py`, `logging_config.py`, `middleware.py` | JSON logs with request id; safe error messages; degradation for LLM, vector DB, MCP and timeouts |
+| Containerized deployment (bonus) | `docker-compose.yml`, `*/Dockerfile` | One command; non-root containers; MCP only on the internal network |
 | Free-tier LLM limits | `backend/app/llm.py` | Per-model pacing, retries that honour `retryDelay`, cooldown, fallback between models, friendly quota message |
 
 ### Security layers
@@ -302,7 +323,7 @@ model means changing one module (and `.env`).
 - Retrieval searches every department namespace (about 13 s on the free tier).
   Routing queries to likely departments would cut this.
 - Bonus items not yet built: human-in-the-loop approval, reranking, long-term
-  memory, user feedback, Docker Compose.
+  memory, user feedback. (Docker Compose is done.)
 
 ## Repository layout
 
@@ -310,6 +331,7 @@ model means changing one module (and `.env`).
 backend/   FastAPI app (app/), agents (app/agents/), scripts (ingest, checks), tests
 frontend/  Streamlit app: chat, search, MCP, analytics, access and admin pages
 mcp_server/ MCP enterprise-data server with mock data (data.json) and tests
+docker-compose.yml  all three services (each folder has its Dockerfile)
 data/      Knowledge-base documents: incidents, runbooks, architecture, policies,
            product specs, meeting notes
 ```

@@ -17,6 +17,7 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 import tools
 
@@ -25,6 +26,10 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 HOST = os.getenv("MCP_HOST", "127.0.0.1")
 PORT = int(os.getenv("MCP_PORT", "8100"))
 API_TOKEN = os.getenv("MCP_API_TOKEN", "")
+# Host headers accepted (DNS-rebinding protection). Docker Compose adds "mcp:*",
+# the name the backend uses to reach this container.
+ALLOWED_HOSTS = [h.strip() for h in os.getenv(
+    "MCP_ALLOWED_HOSTS", "127.0.0.1:*,localhost:*,[::1]:*").split(",") if h.strip()]
 
 log = logging.getLogger("mcp_server")
 
@@ -36,6 +41,8 @@ mcp = FastMCP(
     ),
     stateless_http=True,  # no per-client session state; any replica can serve a call
     json_response=True,
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True, allowed_hosts=ALLOWED_HOSTS),
 )
 
 
