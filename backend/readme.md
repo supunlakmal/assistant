@@ -37,8 +37,8 @@ uvicorn app.main:app --reload
 
 Per-user **token bucket** (`app/rate_limit.py`). Each user has a bucket of
 `RATE_LIMIT_CAPACITY` tokens (default 10) that refills at
-`RATE_LIMIT_REFILL_PER_MINUTE` (default 6/min). Each call to `/stream` or
-`/screens/*` costs one token. An empty bucket returns **429** with a
+`RATE_LIMIT_REFILL_PER_MINUTE` (default 6/min). Each call to a protected endpoint
+(`/chat`, `/search`, `/mcp/*`, `/analytics/*`, `/screens/*`) costs one token. An empty bucket returns **429** with a
 `Retry-After` header. The permission check runs first, so a forbidden (403) call
 costs nothing. `GET /auth/rate-limit` shows the remaining tokens without
 using one.
@@ -175,7 +175,8 @@ describes the columns. The dataset comes from the incident documents' metadata
 {"code": "result = incidents.groupby('root_cause_category')['failed_transactions'].sum()"}
 ```
 
-The code is treated as untrusted (later it will be written by an LLM):
+The code is treated as untrusted: in chat it is written by the analysis agent's LLM
+(see Tools in chat).
 
 1. **Static check** (`app/sandbox.py`) before anything runs: only `pandas`, `numpy`,
    `math`, `statistics`, `datetime` and `collections` can be imported; no `open`,

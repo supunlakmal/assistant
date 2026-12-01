@@ -40,9 +40,9 @@ USERS: dict[str, UserRecord] = {
     u.email: u
     for u in [
         _user(
-            "supunlakmal61@gmail.com", "supun", Role.ADMIN,
-            "9eb9e810047bcdfa04e24b532d4f3492",
-            "76d700782d92ae35e5b5250fe47bb50c7396827d5ecd017182004068ac3f7e38",
+            "admin@assistant.example", "Ada Admin", Role.ADMIN,
+            "d40c4fd2f19ecb4a747c3601ceb810bc",
+            "30a86309e2adee249004b81938c167961b8a7fcf5f3ae9f347c5ac4a8a054d6f",
         ),
         _user(
             "analyst@assistant.example", "Andy Analyst", Role.ANALYST,

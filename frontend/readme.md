@@ -27,7 +27,8 @@ adds ~2 s per request); override it with the `BACKEND_URL` environment variable
 ## Screens by role
 
 Log in with the demo users from the root README. The sidebar lists only the screens
-the user's role allows. The screens are placeholders for features still to be built.
+the user's role allows. All screens are working features except the Admin Console,
+which is a placeholder showing that only admins get through.
 
 | Screen | Viewer | Analyst | Admin |
 |---|---|---|---|
@@ -38,8 +39,8 @@ the user's role allows. The screens are placeholders for features still to be bu
 | 🛠️ Admin Console | | | ✓ |
 | 🔐 My Access | ✓ | ✓ | ✓ |
 
-Hiding pages is only for convenience. Each screen loads its data from a
-`/screens/...` backend endpoint that checks the role itself. **My Access** calls
+Hiding pages is only for convenience: every backend endpoint checks the role
+itself (chat, search, analytics, MCP and the `/screens/...` endpoints). **My Access** calls
 all of them with your token and shows which the backend allows (200) or refuses
 (403).
 
