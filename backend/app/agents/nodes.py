@@ -8,6 +8,10 @@ what it is doing, which the API forwards to the UI's agent activity panel:
     {"type": "token", "text": "..."}            (response agent, while writing)
     {"type": "sources", "sources": [...]}       (response agent, after writing)
 
+Guardrails (app/guardrails.py): the `guard` node checks the message first;
+retrieval drops passages that contain injected instructions; the response is
+redacted (card numbers, secrets, prompt fragments) while it streams.
+
 Failures degrade instead of crashing the chat where that is safe:
 - supervisor LLM fails      -> route to retrieval (the safe default)
 - (research agent failures: see app/agents/research.py)
@@ -24,11 +28,12 @@ from typing import Literal
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import var_child_runnable_config
+from langgraph.graph import END
 from langgraph.types import StreamWriter
 from pydantic import BaseModel, Field
 
 from app import config as app_config
-from app import llm, search
+from app import guardrails, llm, search
 from app.agents import prompts
 from app.agents.state import ChatState, Source
 from app.errors import AppError, VectorStoreUnavailableError
@@ -71,6 +76,39 @@ def recent_history(state: ChatState) -> list:
 
 def search_question(state: ChatState) -> str:
     return state.get("standalone_question") or state["question"]
+
+
+# --- input guard -----------------------------------------------------------------
+
+@node
+async def guard(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:
+    """First node: checks the message before any LLM sees it (app/guardrails.py).
+    Blocked messages get a refusal straight away, with no LLM call."""
+    emit(writer, "guard", "start", "Checking the message")
+    verdict = guardrails.check_input(state["question"])
+    if verdict.action != "allow":
+        log.warning("guardrail", extra={"action": verdict.action, "rules": verdict.rules,
+                                        "role": state["role"], "message_chars": len(state["question"])})
+
+    update: dict = {"question": verdict.text, "blocked": verdict.action == "block"}
+    messages = state.get("messages") or []
+    if messages and messages[-1].id and verdict.text != messages[-1].content:
+        # Store the sanitised text in memory instead (same id replaces the original).
+        update["messages"] = [HumanMessage(verdict.text, id=messages[-1].id)]
+
+    if verdict.action == "block":
+        emit(writer, "guard", "error", "Blocked: " + "; ".join(verdict.reasons), rules=verdict.rules)
+        writer({"type": "token", "text": verdict.refusal})
+        update["answer"] = verdict.refusal
+        update["messages"] = [*update.get("messages", []), AIMessage(verdict.refusal), *trim_memory(state)]
+        return update
+    detail = "Passed" if verdict.action == "allow" else "Flagged: " + "; ".join(verdict.reasons)
+    emit(writer, "guard", "done", detail, rules=verdict.rules)
+    return update
+
+
+def route_after_guard(state: ChatState) -> str:
+    return END if state.get("blocked") else "supervisor"
 
 
 # --- supervisor ----------------------------------------------------------------
@@ -144,6 +182,21 @@ def select_sources(results: list[search.SearchResult]) -> list[Source]:
     return sources
 
 
+def drop_injected(results: list[search.SearchResult]) -> tuple[list[search.SearchResult], list[str]]:
+    """Remove passages that contain instructions aimed at the assistant (indirect
+    prompt injection). Returns (kept, dropped chunk ids)."""
+    kept, dropped = [], []
+    for r in results:
+        rules = guardrails.scan_document(r.text)
+        if rules:
+            if r.chunk_id not in dropped:
+                dropped.append(r.chunk_id)
+                log.warning("guardrail_document", extra={"chunk_id": r.chunk_id, "rules": rules})
+        else:
+            kept.append(r)
+    return kept, dropped
+
+
 @node
 async def retrieval(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:
     question = search_question(state)
@@ -171,11 +224,13 @@ async def retrieval(state: ChatState, config: RunnableConfig, writer: StreamWrit
         emit(writer, "retrieval", "error", exc.public_message)
         return {"queries": queries, "sources": [], "retrieval_error": exc.public_message}
 
-    sources = select_sources([r for resp in responses for r in resp.results])
+    results, dropped = drop_injected([r for resp in responses for r in resp.results])
+    sources = select_sources(results)
     docs = sorted({s["doc_id"] for s in sources})
-    emit(writer, "retrieval", "done",
-         f"Found {len(sources)} passages from {len(docs)} documents: {', '.join(docs) or 'none'}",
-         sources=len(sources))
+    detail = f"Found {len(sources)} passages from {len(docs)} documents: {', '.join(docs) or 'none'}"
+    if dropped:
+        detail += f" · 🛡️ dropped {len(dropped)} passage(s) containing instructions: {', '.join(dropped)}"
+    emit(writer, "retrieval", "done", detail, sources=len(sources))
     return {"queries": queries, "sources": sources, "retrieval_error": None}
 
 
@@ -209,15 +264,26 @@ def build_response_messages(state: ChatState) -> list:
 async def response(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:
     emit(writer, "response", "start", "Writing the answer")
     parts: list[str] = []
+    redactor = guardrails.StreamRedactor()  # output guard, applied while streaming
     async for text in llm.astream_text(
         build_response_messages(state), tier="main", run_name="write_answer", parent_config=config
     ):
-        parts.append(text)
-        writer({"type": "token", "text": text})
+        safe = redactor.feed(text)
+        if safe:
+            parts.append(safe)
+            writer({"type": "token", "text": safe})
+    tail = redactor.flush()
+    if tail:
+        parts.append(tail)
+        writer({"type": "token", "text": tail})
     answer = "".join(parts).strip()
     sources = state.get("sources") or []
     if sources:
         writer({"type": "sources", "sources": sources})
+    if redactor.found:
+        kinds = sorted(set(redactor.found))
+        log.warning("guardrail_output", extra={"removed": kinds, "role": state["role"]})
+        emit(writer, "guard", "done", "Output check: removed " + ", ".join(k.replace("_", " ") for k in kinds))
     emit(writer, "response", "done", f"Answer written ({len(answer.split())} words)")
     return {"answer": answer, "messages": [AIMessage(answer), *trim_memory(state)]}
 

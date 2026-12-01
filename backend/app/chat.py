@@ -76,7 +76,9 @@ def turn_input(user: User, message: str) -> dict:
     return {
         "question": message,
         "role": user.role.value,
-        "messages": [HumanMessage(message)],
+        # Explicit id, so the input guard can replace it with the sanitised text.
+        "messages": [HumanMessage(message, id=uuid.uuid4().hex)],
+        "blocked": False,
         "route": "retrieve",
         "route_reason": "",
         "standalone_question": "",

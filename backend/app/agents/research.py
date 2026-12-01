@@ -40,7 +40,7 @@ from langgraph.types import StreamWriter
 from pydantic import BaseModel, Field
 
 from app import config as app_config
-from app import corpus, llm, search
+from app import corpus, guardrails, llm, search
 from app.agents import prompts
 from app.agents.nodes import emit, node
 from app.agents.state import ChatState, Source
@@ -240,6 +240,12 @@ async def research(state: ChatState, config: RunnableConfig, writer: StreamWrite
 
     # 2. Gather
     docs, search_ok = await gather(role, research_plan)
+    injected = [d.doc_id for d in docs if guardrails.scan_document(d.body)]
+    if injected:  # indirect prompt injection: never shown to a sub-agent
+        log.warning("guardrail_document", extra={"doc_ids": injected})
+        emit(writer, "research", "progress",
+             f"🛡️ Skipped {len(injected)} document(s) containing instructions: {', '.join(injected)}")
+        docs = [d for d in docs if d.doc_id not in injected]
     if not docs:
         detail = "No documents found" + ("" if search_ok else " (search unavailable)")
         emit(writer, "research", "done", detail)

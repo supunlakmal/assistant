@@ -12,7 +12,7 @@ import streamlit as st
 
 import api
 
-AGENT_ICONS = {"supervisor": "🧭", "retrieval": "🔎", "research": "🔬", "response": "✍️"}
+AGENT_ICONS = {"guard": "🛡️", "supervisor": "🧭", "retrieval": "🔎", "research": "🔬", "response": "✍️"}
 LEVEL_BADGE = {"public": "🟢", "internal": "🔵", "confidential": "🔴"}
 EXAMPLES = [
     "What should I do if the payment-switch connection pool is full?",

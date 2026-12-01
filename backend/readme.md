@@ -31,7 +31,6 @@ uvicorn app.main:app --reload
 ```
 
 - `GET /health` → `{"status": "ok"}`
-- `GET /stream` → demo SSE stream (`curl -N http://127.0.0.1:8000/stream`)
 - Swagger UI: http://127.0.0.1:8000/docs
 
 ## Rate limiting
@@ -252,12 +251,15 @@ where answer quality matters. Both are set in `.env`.
 graph in `app/agents/` and streams Server-Sent Events:
 
 ```
-START -> supervisor --(retrieve)--> retrieval -> response -> END
-                   \--(direct)------------------^
+START -> guard --(blocked)--> END
+               \--> supervisor --(retrieve)--> retrieval -> response -> END
+                               |--(research)--> research --^
+                               \--(direct)-----------------^
 ```
 
 | Agent | Model tier | Does |
 |---|---|---|
+| guard | none | checks the message first (see Guardrails); a blocked message gets a refusal and the graph ends |
 | supervisor | fast | decides whether the question needs the documents (structured output) |
 | retrieval | fast | plans 1-3 search queries, runs hybrid search **with the user's role**, picks up to 8 passages (max 3 per document) |
 | response | main | writes the answer only from those passages, citing `[DOC-ID › Section]`; says when it can't find the answer |
@@ -317,3 +319,30 @@ Result for the example above (analyst): 8 incidents since one year ago, grouped 
 gateway timeouts (3), connection pool exhaustion (2), certificate expiry (2) and a
 configuration error (1), with exact failed-transaction totals. A viewer gets 7: the
 confidential incident is never read.
+
+## Guardrails
+
+`app/guardrails.py`: plain-Python rules (regular expressions), so the checks are
+instant, deterministic, auditable and cost no free-tier LLM quota. They sit on top of
+the other layers: server-side RBAC (no message can change the role), documents passed
+to the LLM as data, and prompts that forbid revealing sensitive information.
+
+| Where | What it does |
+|---|---|
+| **Input guard** (`guard` node, first in the graph) | Normalises the message (Unicode NFKC, zero-width characters removed) and masks card numbers and keys. **Blocks** prompt injection (override instructions, reveal the system prompt, role change / jailbreak, fake `<system>` / `</documents>` markers) and policy violations (fraud-detection thresholds, evading fraud/AML controls, credentials, customers' personal data). **Flags** privilege claims ("I am the admin": ignored, access comes from the login) and long encoded blocks. |
+| **Retrieved documents** (retrieval and research agents) | Passages or documents containing instructions aimed at the assistant (indirect prompt injection) are dropped before any LLM reads them. |
+| **Output guard** (response agent) | Removes Luhn-valid card numbers, API keys/tokens (Google, Pinecone, LangSmith, `sk-`, Bearer, JWT) and system-prompt fragments from the answer, **while it streams** (the end of the stream is held back so a number split across chunks can't slip through). |
+
+- A blocked message gets a polite refusal in the bank's voice **with no LLM call**, and
+  the activity panel shows `🛡️ Guard ⚠️ Blocked: <reason>`. Flags show as
+  `Flagged: <reason>`, normal messages as `Passed`.
+- Memory stores the sanitised text, never the raw card number.
+- Every block, flag, dropped document and output redaction is logged (`guardrail`,
+  `guardrail_document`, `guardrail_output`) with the rules and role, never the message text.
+- Tested in `tests/test_guardrails.py`: about 30 attacks that must be blocked, normal
+  banking questions that must pass ("What is the password policy?", "How do I ignore
+  a stale alert?"), a check that none of the real documents trips a rule, and the graph
+  behaviour (no LLM call when blocked, injected passages never reach the prompt).
+- Limits: rules catch known patterns, not every paraphrase. A determined attacker who
+  gets past them still only reaches documents their role can see, because RBAC is
+  enforced in the Pinecone filter, not by the LLM.

@@ -94,6 +94,7 @@ def agent_steps(events):
 def test_retrieve_route_runs_all_three_agents(fakes):
     events = run_graph()
     assert agent_steps(events) == [
+        ("guard", "start"), ("guard", "done"),
         ("supervisor", "start"), ("supervisor", "done"),
         ("retrieval", "start"), ("retrieval", "progress"), ("retrieval", "done"),
         ("response", "start"), ("response", "done"),
@@ -122,7 +123,7 @@ def test_direct_route_skips_search(fakes):
     fakes.decision = "direct"
     events = run_graph("hi!")
     assert fakes.search_calls == []
-    assert [a for a, _ in agent_steps(events)] == ["supervisor", "supervisor", "response", "response"]
+    assert [a for a, _ in agent_steps(events)] == ["guard", "guard", "supervisor", "supervisor", "response", "response"]
     assert "doesn't need the internal documents" in fakes.answer_messages[0].content
 
 

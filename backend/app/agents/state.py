@@ -35,6 +35,8 @@ class ChatState(TypedDict, total=False):
     role: str
     # Conversation memory (persisted by the checkpointer)
     messages: Annotated[list[AnyMessage], add_messages]
+    # Input guard: True when the message was refused (the graph ends there)
+    blocked: bool
     # Supervisor
     route: Literal["retrieve", "research", "direct"]
     route_reason: str
