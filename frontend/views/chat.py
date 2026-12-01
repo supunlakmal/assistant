@@ -1,24 +1,119 @@
-"""Chat screen (all roles). Placeholder: streams the backend's demo SSE events."""
-import httpx
+"""Chat screen (all roles): talk to the LangGraph agents through POST /chat (SSE).
+
+While an answer is being prepared, the agent activity panel shows each step live
+(supervisor -> retrieval -> response), and the answer streams in as it is written.
+Sources are listed under the answer. The conversation shown here is kept in this
+browser session; the backend will get its own conversation memory in a later step.
+"""
 import streamlit as st
 
 import api
 
-st.title("💬 Chat")
-st.info("Placeholder for: **multi-turn chat with the LangGraph agents** (coming soon)")
+AGENT_ICONS = {"supervisor": "🧭", "retrieval": "🔎", "response": "✍️"}
+LEVEL_BADGE = {"public": "🟢", "internal": "🔵", "confidential": "🔴"}
+EXAMPLES = [
+    "What should I do if the payment-switch connection pool is full?",
+    "How do I fail over card processing to the secondary processor?",
+    "How long do we keep transaction records?",
+    "Why did the QR payments certificate expire if renewal was automated?",
+]
 
-if st.button("Test stream"):
-    try:
-        st.write_stream(api.sse_stream("/stream"))
-    except httpx.HTTPStatusError as exc:
-        code = exc.response.status_code
-        if code == 401:
-            api.logout(api.SESSION_EXPIRED)
+st.title("💬 Chat")
+messages: list[dict] = st.session_state.setdefault("chat_messages", [])
+
+
+def show_activity(steps: list[str], expanded: bool = False) -> None:
+    with st.expander(f"🤖 Agent activity ({len(steps)} steps)", expanded=expanded):
+        for step in steps:
+            st.markdown(step)
+
+
+def show_sources(sources: list[dict], answer: str) -> None:
+    """Sources the answer actually cites come first, marked 📌; the rest were
+    retrieved but not used."""
+    cited = [s for s in sources if s["ref"] in answer]
+    other = [s for s in sources if s["ref"] not in answer]
+    with st.expander(f"📚 Sources: {len(cited)} cited, {len(sources)} retrieved"):
+        for s in cited + other:
+            badge = LEVEL_BADGE.get(s["access_level"], "")
+            pin = "📌 " if s in cited else ""
+            st.markdown(f"{pin}**[{s['ref']}]** {s['title']}")
+            st.caption(f"{badge} {s['access_level']} · {s['document_type']} · {s['created_date']} · "
+                       f"`{s['source_path']}` · score {s['score']:.2f}")
+
+
+def activity_line(event: dict) -> str:
+    icon = AGENT_ICONS.get(event["agent"], "•")
+    status = {"start": "started", "progress": "…", "done": "✓", "error": "⚠️"}.get(event["status"], "")
+    return f"{icon} **{event['agent'].capitalize()}** {status} {event.get('detail', '')}"
+
+
+# --- conversation so far ---------------------------------------------------------
+
+for m in messages:
+    with st.chat_message(m["role"]):
+        if m.get("activity"):
+            show_activity(m["activity"])
+        st.markdown(m["content"])
+        if m.get("sources"):
+            show_sources(m["sources"], m["content"])
+        if m.get("error"):
+            st.error(m["error"])
+
+if not messages:
+    st.caption("Ask about incidents, runbooks, architecture, policies or products. For example:")
+    cols = st.columns(2)
+    for i, example in enumerate(EXAMPLES):
+        if cols[i % 2].button(example, key=f"example_{i}", width="stretch"):
+            st.session_state.pending_question = example
             st.rerun()
-        elif code == 429:
-            wait = exc.response.headers.get("Retry-After", "a few")
-            st.warning(f"⏳ Rate limit reached. Try again in {wait} s.")
-        else:
-            st.error(f"Stream failed: {exc}")
-    except httpx.HTTPError as exc:
-        st.error(f"Stream failed: {exc}")
+
+question = st.chat_input("Ask Meridian Assistant…") or st.session_state.pop("pending_question", None)
+
+# --- new question -------------------------------------------------------------------
+
+if question:
+    messages.append({"role": "user", "content": question})
+    with st.chat_message("user"):
+        st.markdown(question)
+
+    with st.chat_message("assistant"):
+        status = st.status("🤖 Agents are working…", expanded=True)
+        answer_box = st.empty()
+        answer, steps, sources, error = "", [], [], None
+
+        for event, data in api.sse_events("/chat", {"message": question}):
+            if event == "agent":
+                line = activity_line(data)
+                steps.append(line)
+                status.markdown(line)
+                status.update(label=f"🤖 {line}")
+            elif event == "token":
+                answer += data["text"]
+                answer_box.markdown(answer + " ▌")
+            elif event == "sources":
+                sources = data["sources"]
+            elif event == "error":
+                error = api.describe_error(data)
+            elif event == "http_error":
+                if data["status"] == 429:
+                    error = f"⏳ {api.describe_error(data)}"
+                elif data["status"] == 422:
+                    error = "Please enter a question (up to 2,000 characters)."
+                else:
+                    error = f"Request failed ({data['status']}): {api.describe_error(data)}"
+
+        status.update(label=f"🤖 Agent activity ({len(steps)} steps)",
+                      state="error" if error else "complete", expanded=False)
+        answer_box.markdown(answer)
+        if sources:
+            show_sources(sources, answer)
+        if error:
+            st.error(error)
+
+    messages.append({"role": "assistant", "content": answer, "activity": steps,
+                     "sources": sources, "error": error})
+
+if messages and st.button("🗑️ Clear conversation"):
+    st.session_state.chat_messages = []
+    st.rerun()

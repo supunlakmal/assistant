@@ -1,4 +1,5 @@
 """Backend client and session helpers shared by the entrypoint and all views."""
+import json
 import os
 from collections.abc import Iterator
 from typing import Any
@@ -93,19 +94,36 @@ def rate_limit_status() -> dict | None:
     return body if status == 200 else None
 
 
-def sse_stream(path: str) -> Iterator[str]:
-    """Yield the `data:` payloads of an SSE stream until a [DONE] message."""
-    with httpx.stream(
-        "GET", f"{BACKEND_URL}{path}", headers=auth_headers(), timeout=None
-    ) as resp:
-        resp.raise_for_status()
-        for line in resp.iter_lines():
-            if not line.startswith("data:"):
-                continue
-            data = line[len("data:"):].strip()
-            if data == "[DONE]":
-                break
-            yield data + "\n\n"
+def sse_events(path: str, payload: dict) -> Iterator[tuple[str, dict]]:
+    """POST and yield (event, data) pairs from a Server-Sent Events response.
+
+    Errors before the stream starts are yielded as an ("http_error", {...}) event
+    with the status code and the backend's error body, so callers handle every
+    outcome in one loop. A 401 logs the user out and reruns the app.
+    """
+    timeout = httpx.Timeout(10.0, read=180.0)  # agents can take a while between events
+    try:
+        with httpx.stream("POST", f"{BACKEND_URL}{path}", json=payload,
+                          headers=auth_headers(), timeout=timeout) as resp:
+            if resp.status_code == 401:
+                logout(SESSION_EXPIRED)
+                st.rerun()
+            if resp.status_code != 200:
+                resp.read()
+                try:
+                    body = resp.json()
+                except ValueError:
+                    body = {"detail": resp.text[:200]}
+                yield "http_error", {"status": resp.status_code, **body}
+                return
+            event = "message"
+            for line in resp.iter_lines():
+                if line.startswith("event:"):
+                    event = line[len("event:"):].strip()
+                elif line.startswith("data:"):
+                    yield event, json.loads(line[len("data:"):].strip())
+    except httpx.HTTPError as exc:
+        yield "error", {"detail": f"Backend unreachable: {exc}"}
 
 
 def show_screen_data(path: str) -> None:

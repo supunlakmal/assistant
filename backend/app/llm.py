@@ -27,7 +27,7 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -176,12 +176,15 @@ async def ainvoke(
     tier: str = "main",
     build: Callable[[Any], Any] | None = None,
     run_name: str | None = None,
+    parent_config: dict | None = None,
 ) -> Any:
     """Call the LLM for `tier` with all the free-tier protection above.
 
     `build` adapts the chat model before the call, e.g.
     `build=lambda llm: llm.with_structured_output(Plan)`. `run_name` names the
-    LangSmith run (e.g. "supervisor"). Returns whatever the runnable returns.
+    LangSmith run (e.g. "supervisor"). `parent_config` is the calling LangGraph
+    node's config, so the LLM run nests under that node in the trace.
+    Returns whatever the runnable returns.
     """
     quota_hit = False
     for model in models_for(tier):
@@ -195,7 +198,7 @@ async def ainvoke(
         runnable = make_llm(model)
         if build:
             runnable = build(runnable)
-        cfg = {"run_name": run_name or f"llm:{tier}", "metadata": {"tier": tier, "model": model}}
+        cfg = _call_config(parent_config, run_name or f"llm:{tier}", tier, model)
 
         for attempt in range(config.LLM_MAX_RETRIES + 1):
             if not await _wait_for_slot(state):
@@ -242,6 +245,84 @@ async def ainvoke(
 
     raise LLMUnavailableError(
         f"no model could answer for tier {tier}",
+        public_message=QUOTA_MESSAGE if quota_hit else None,
+    )
+
+
+def _call_config(parent: dict | None, run_name: str, tier: str, model: str) -> dict:
+    cfg = dict(parent or {})
+    cfg["run_name"] = run_name
+    cfg["metadata"] = {**(cfg.get("metadata") or {}), "tier": tier, "model": model}
+    return cfg
+
+
+async def astream_text(
+    messages: Any,
+    *,
+    tier: str = "main",
+    run_name: str | None = None,
+    parent_config: dict | None = None,
+) -> AsyncIterator[str]:
+    """Stream the answer text, with the same pacing / retry / cooldown / fallback
+    as `ainvoke` up to the first token. Once text has been sent to the user a
+    failure can't be retried invisibly, so it raises LLMUnavailableError."""
+    quota_hit = False
+    for model in models_for(tier):
+        state = _state(model)
+        if state.cooldown_until > clock():
+            quota_hit = True
+            continue
+        runnable = make_llm(model)
+        cfg = _call_config(parent_config, run_name or f"llm:{tier}", tier, model)
+
+        for attempt in range(config.LLM_MAX_RETRIES + 1):
+            if not await _wait_for_slot(state):
+                break
+            started = False
+            start = time.perf_counter()
+            try:
+                stream = runnable.astream(messages, config=cfg).__aiter__()
+                # Wait for the first chunk under the timeout; later chunks flow freely.
+                first = await asyncio.wait_for(stream.__anext__(), config.LLM_TIMEOUT_SECONDS)
+                started = True
+                if text := text_of(first):
+                    yield text
+                async for chunk in stream:
+                    if text := text_of(chunk):
+                        yield text
+            except StopAsyncIteration:
+                pass  # empty answer
+            except Exception as exc:
+                if started:
+                    log.error("llm_stream_broken", extra={"model": model, "error": repr(exc)[:300]})
+                    raise LLMUnavailableError(f"stream from {model} broke: {exc!r}") from exc
+                failure = classify(exc)
+                state.failures += 1
+                log.warning("llm_error", extra={"model": model, "tier": tier, "attempt": attempt + 1,
+                                                "kind": failure.kind, "stream": True,
+                                                "error": repr(exc)[:300]})
+                if failure.kind == "auth":
+                    raise LLMUnavailableError(f"Gemini rejected the API key: {exc!r}") from exc
+                if failure.kind == "config":
+                    break
+                if failure.kind == "quota_exhausted":
+                    quota_hit = True
+                    state.cooldown_until = clock() + (failure.retry_after or 60)
+                    break
+                if failure.kind == "rate_limit":
+                    quota_hit = True
+                if attempt < config.LLM_MAX_RETRIES:
+                    await sleep(_backoff(attempt, failure.retry_after))
+                continue
+            state.calls += 1
+            log.info("llm_call", extra={"model": model, "tier": tier, "attempts": attempt + 1,
+                                        "stream": True, "fallback": model != models_for(tier)[0],
+                                        "duration_ms": round((time.perf_counter() - start) * 1000)})
+            return
+        log.warning("llm_fallback", extra={"from_model": model, "tier": tier, "stream": True})
+
+    raise LLMUnavailableError(
+        f"no model could stream for tier {tier}",
         public_message=QUOTA_MESSAGE if quota_hit else None,
     )
 

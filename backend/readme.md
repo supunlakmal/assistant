@@ -245,3 +245,33 @@ where answer quality matters. Both are set in `.env`.
    retired model), so the assistant degrades instead of failing.
 5. **Safe failure:** if no model can answer → 503 `LLMUnavailableError`, with
    "reached its AI usage limit" when the cause is quota. A bad key fails fast.
+
+## Chat (LangGraph agents)
+
+`POST /chat` `{"message": "..."}` (permission `chat`, rate-limited) runs the agent
+graph in `app/agents/` and streams Server-Sent Events:
+
+```
+START -> supervisor --(retrieve)--> retrieval -> response -> END
+                   \--(direct)------------------^
+```
+
+| Agent | Model tier | Does |
+|---|---|---|
+| supervisor | fast | decides whether the question needs the documents (structured output) |
+| retrieval | fast | plans 1-3 search queries, runs hybrid search **with the user's role**, picks up to 8 passages (max 3 per document) |
+| response | main | writes the answer only from those passages, citing `[DOC-ID › Section]`; says when it can't find the answer |
+
+Events: `agent` (activity panel), `token` (answer text), `sources`, `error` (safe
+message + `request_id`), `done` (always last).
+
+- **Security:** the role in the graph state comes from the authenticated user and no
+  node can change it. Retrieved text is passed as data inside `<documents>` with an
+  instruction to ignore instructions found there.
+- **Degradation:** supervisor fails → retrieve anyway; query planning fails → search
+  the original question; search down → the answer says so instead of guessing; LLM
+  quota used up → `error` event with the friendly quota message.
+- **Tracing:** one LangSmith trace per message: `chat` → nodes → LLM calls and
+  `knowledge_search` → `embed` / `pinecone_query`.
+- Python 3.10 note: async LangGraph nodes are wrapped (`nodes.node`) to set the run
+  context explicitly, which 3.11+ does automatically.
