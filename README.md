@@ -182,7 +182,9 @@ streamlit run app.py          # http://localhost:8501
 
 ### Or try it in Google Colab (nothing to install)
 
-1. Open the notebook with the "Open in Colab" badge at the top of this page.
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
+
+1. Open the notebook with the badge above.
 2. In the 🔑 **Secrets** panel, add `GOOGLE_API_KEY` and `PINECONE_API_KEY`, and optionally
    `LANGSMITH_API_KEY`. Turn on **Notebook access** for each one.
 3. Choose **Runtime → Run all**. The notebook installs the dependencies, loads the documents
