@@ -1,18 +1,21 @@
 """Chat screen (all roles): talk to the LangGraph agents through POST /chat (SSE).
 
 While an answer is being prepared, the agent activity panel shows each step live
-(supervisor -> retrieval -> response), and the answer streams in as it is written.
-Sources are listed under the answer.
+(guard -> supervisor -> retrieval / research / tools / analysis -> response), and
+the answer streams in as it is written. Sources, and the code and result of a
+Python analysis, are shown under the answer.
 
 Memory lives on the backend: this page only keeps the `conversation_id` it got
 from the first answer and sends it with every follow-up, plus a copy of the
 messages to display.
 """
+import pandas as pd
 import streamlit as st
 
 import api
 
-AGENT_ICONS = {"guard": "🛡️", "supervisor": "🧭", "retrieval": "🔎", "research": "🔬", "response": "✍️"}
+AGENT_ICONS = {"guard": "🛡️", "supervisor": "🧭", "retrieval": "🔎", "research": "🔬",
+               "tools": "🔌", "analysis": "📊", "response": "✍️"}
 LEVEL_BADGE = {"public": "🟢", "internal": "🔵", "confidential": "🔴"}
 EXAMPLES = [
     "What should I do if the payment-switch connection pool is full?",
@@ -21,6 +24,8 @@ EXAMPLES = [
     "Why did the QR payments certificate expire if renewal was automated?",
     "Summarize all payment outages in the last year and identify recurring root causes.",
     "Compare the incidents caused by certificate expiry: what went wrong each time?",
+    "Who is on call for card-auth-service, and is it healthy right now?",
+    "Which root cause led to the most failed transactions? Show totals per cause.",
 ]
 
 st.title("💬 Chat")
@@ -47,6 +52,23 @@ def show_sources(sources: list[dict], answer: str) -> None:
                        f"`{s['source_path']}` · score {s['score']:.2f}")
 
 
+def show_analysis(analysis: dict) -> None:
+    """Code the analysis agent ran in the sandbox, and its result (with a chart
+    for two-column tables with numbers)."""
+    with st.expander("📊 Analysis: code and result"):
+        st.code(analysis["code"], language="python")
+        result = analysis.get("result")
+        if not result:
+            return
+        if result["type"] == "value":
+            st.metric("result", result["value"])
+            return
+        df = pd.DataFrame(result["rows"], columns=result["columns"])
+        st.dataframe(df, width="stretch", hide_index=True)
+        if len(df.columns) == 2 and pd.api.types.is_numeric_dtype(df[df.columns[1]]):
+            st.bar_chart(df.set_index(df.columns[0]))
+
+
 def activity_line(event: dict) -> str:
     icon = AGENT_ICONS.get(event["agent"], "•")
     status = {"start": "started", "progress": "…", "done": "✓", "error": "⚠️"}.get(event["status"], "")
@@ -60,13 +82,17 @@ for m in messages:
         if m.get("activity"):
             show_activity(m["activity"])
         st.markdown(m["content"])
+        if m.get("analysis"):
+            show_analysis(m["analysis"])
         if m.get("sources"):
             show_sources(m["sources"], m["content"])
         if m.get("error"):
             st.error(m["error"])
 
 if not messages:
-    st.caption("Ask about incidents, runbooks, architecture, policies or products. For example:")
+    st.caption("Ask about incidents, runbooks, architecture, policies or products, live system "
+               "status and on-call (analyst/admin), or numbers from the incident data "
+               "(analyst/admin). For example:")
     cols = st.columns(2)
     for i, example in enumerate(EXAMPLES):
         if cols[i % 2].button(example, key=f"example_{i}", width="stretch"):
@@ -85,7 +111,7 @@ if question:
     with st.chat_message("assistant"):
         status = st.status("🤖 Agents are working…", expanded=True)
         answer_box = st.empty()
-        answer, steps, sources, error = "", [], [], None
+        answer, steps, sources, error, analysis = "", [], [], None, None
 
         payload = {"message": question}
         if st.session_state.get("conversation_id"):
@@ -101,6 +127,8 @@ if question:
                 answer_box.markdown(answer + " ▌")
             elif event == "sources":
                 sources = data["sources"]
+            elif event == "analysis":
+                analysis = data
             elif event == "error":
                 error = api.describe_error(data)
             elif event == "done":
@@ -116,13 +144,16 @@ if question:
         status.update(label=f"🤖 Agent activity ({len(steps)} steps)",
                       state="error" if error else "complete", expanded=False)
         answer_box.markdown(answer)
+        if analysis:
+            show_analysis(analysis)
         if sources:
             show_sources(sources, answer)
         if error:
             st.error(error)
 
     messages.append({"role": "assistant", "content": answer, "activity": steps,
-                     "sources": sources, "error": error})
+                     "sources": sources, "error": error,
+                     "analysis": analysis})
 
 if messages:
     col1, col2 = st.columns(2)

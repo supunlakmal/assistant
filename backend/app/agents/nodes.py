@@ -114,7 +114,7 @@ def route_after_guard(state: ChatState) -> str:
 # --- supervisor ----------------------------------------------------------------
 
 class Route(BaseModel):
-    decision: Literal["retrieve", "research", "direct"] = Field(description="How to handle the message")
+    decision: Literal["retrieve", "research", "direct", "tools", "analyze"] = Field(description="How to handle the message")
     reason: str = Field(description="One short sentence")
     standalone_question: str = Field(
         description="The latest message rewritten to be understandable without the conversation"
@@ -140,7 +140,8 @@ async def supervisor(state: ChatState, config: RunnableConfig, writer: StreamWri
         decision, reason = "retrieve", "Routing unavailable; searching the documents to be safe."
         standalone = state["question"]
     label = {"retrieve": "search the documents", "research": "research across many documents",
-             "direct": "answer directly"}[decision]
+             "direct": "answer directly", "tools": "check live enterprise data",
+             "analyze": "analyse the incident data with Python"}[decision]
     detail = f"Will {label}: {reason}"
     if standalone != state["question"]:
         detail += f' · Understood as: "{standalone}"'
@@ -149,7 +150,8 @@ async def supervisor(state: ChatState, config: RunnableConfig, writer: StreamWri
 
 
 def route_after_supervisor(state: ChatState) -> str:
-    return {"retrieve": "retrieval", "research": "research"}.get(state.get("route"), "response")
+    return {"retrieve": "retrieval", "research": "research", "tools": "tools",
+            "analyze": "analysis"}.get(state.get("route"), "response")
 
 
 # --- retrieval agent -------------------------------------------------------------
@@ -246,7 +248,16 @@ def format_documents(sources: list[Source]) -> str:
 def build_response_messages(state: ChatState) -> list:
     today = date.today().isoformat()
     route = state.get("route")
-    if route not in ("retrieve", "research"):
+    if route in ("tools", "analyze"):
+        from app.agents.tool_agents import format_tool_results  # (avoids a circular import)
+        if state.get("retrieval_error"):
+            documents = f"(document search failed: {state['retrieval_error']})"
+        else:
+            documents = format_documents(state.get("sources") or []) or "(no documents searched)"
+        system = prompts.TOOL_RESPONSE.format(
+            today=today, role=state["role"], documents=documents,
+            tool_results=format_tool_results(state.get("tool_results") or []))
+    elif route not in ("retrieve", "research"):
         system = prompts.NO_SEARCH.format(today=today)
     elif state.get("retrieval_error"):
         system = prompts.SEARCH_UNAVAILABLE

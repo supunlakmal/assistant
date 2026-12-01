@@ -254,6 +254,8 @@ graph in `app/agents/` and streams Server-Sent Events:
 START -> guard --(blocked)--> END
                \--> supervisor --(retrieve)--> retrieval -> response -> END
                                |--(research)--> research --^
+                               |--(tools)-----> tools -----^   (+ retrieval if documents are needed)
+                               |--(analyze)---> analysis --^
                                \--(direct)-----------------^
 ```
 
@@ -262,6 +264,8 @@ START -> guard --(blocked)--> END
 | guard | none | checks the message first (see Guardrails); a blocked message gets a refusal and the graph ends |
 | supervisor | fast | decides whether the question needs the documents (structured output) |
 | retrieval | fast | plans 1-3 search queries, runs hybrid search **with the user's role**, picks up to 8 passages (max 3 per document) |
+| tools | fast | live enterprise data via MCP (permission `mcp`): picks 1-3 calls (on-call, service status, tickets, employees), runs them in parallel, adds a document search when the question also needs runbooks |
+| analysis | fast | numbers over the incident data (permission `analytics`): writes pandas code, runs it in the sandbox on the role's rows, fixes its code once if it fails |
 | response | main | writes the answer only from those passages, citing `[DOC-ID › Section]`; says when it can't find the answer |
 
 Events: `agent` (activity panel), `token` (answer text), `sources`, `error` (safe
@@ -346,3 +350,33 @@ to the LLM as data, and prompts that forbid revealing sensitive information.
 - Limits: rules catch known patterns, not every paraphrase. A determined attacker who
   gets past them still only reaches documents their role can see, because RBAC is
   enforced in the Pinecone filter, not by the LLM.
+
+## Tools in chat (MCP + Python analysis)
+
+The supervisor sends questions about **live operations** to the tools agent and
+questions that need **computed numbers** to the analysis agent
+(`app/agents/tool_agents.py`):
+
+| Example | Route | What happens |
+|---|---|---|
+| "Who is on call for card-auth-service, and is it healthy right now?" | tools | `who_is_on_call` + `get_service` over MCP, in parallel; cited as `[live: tool]` |
+| "Is card-auth degraded, and what does the runbook say?" | tools → retrieval | live status plus runbook passages in one answer |
+| "Which root cause led to the most failed transactions?" | analysis | pandas code in the sandbox; cited as `[analysis]`; code, table and chart shown in the UI |
+
+- **RBAC per tool:** each agent checks the authenticated user's permission
+  (`mcp` / `analytics`) before any call. A viewer is never routed to the tool: the
+  activity panel says so, the question is answered from the documents instead, and
+  the answer explains that live data / analysis needs an analyst or admin. The
+  analysis only gets the incident rows the role may read (a viewer never sees the
+  confidential incident in any total).
+- **Failures:** MCP down (502), tool timeout (504), invalid arguments (400) and LLM
+  quota each become a sentence in the answer with the safe message; when no tool
+  call succeeds the documents are searched instead. Analysis code that errors or is
+  rejected by the sandbox is sent back to the LLM once with the error to fix; a
+  sandbox timeout is not retried.
+- **Guardrails:** tool output is scanned for injected instructions like retrieved
+  documents, truncated, passed as data inside `<tool_results>`, and the answer still
+  goes through the output guard.
+- **Tracing:** `plan_tool_calls` → `mcp.call_tool`, and `write_analysis_code_N` →
+  `python_analysis`, nested under the chat trace.
+- Live timings on the free tier: about 14 s for either route.

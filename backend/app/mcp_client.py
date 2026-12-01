@@ -10,7 +10,8 @@ the shared error types, so users get safe messages and the details go to the log
   whose message comes from our own server and is safe to show
 
 RBAC: the routes require the `mcp` permission, checked from the authenticated
-user before any call is made. The agents will reuse `call_tool` behind the same check.
+user before any call is made. The chat's tools agent (app/agents/tool_agents.py)
+checks the same permission before it calls `call_tool`.
 """
 import asyncio
 import json

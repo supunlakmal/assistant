@@ -29,6 +29,14 @@ class Source(TypedDict):
     text: str
 
 
+class ToolResult(TypedDict):
+    kind: str  # "mcp" | "analysis" | "denied"
+    name: str  # tool name, "python_analysis", or the permission that was missing
+    arguments: dict
+    ok: bool
+    output: str  # JSON / table text given to the response agent (or the safe error message)
+
+
 class ChatState(TypedDict, total=False):
     # Input (set by the API)
     question: str
@@ -38,7 +46,7 @@ class ChatState(TypedDict, total=False):
     # Input guard: True when the message was refused (the graph ends there)
     blocked: bool
     # Supervisor
-    route: Literal["retrieve", "research", "direct"]
+    route: Literal["retrieve", "research", "direct", "tools", "analyze"]
     route_reason: str
     standalone_question: str  # the question rewritten to make sense without the history
     # Retrieval agent
@@ -47,5 +55,8 @@ class ChatState(TypedDict, total=False):
     retrieval_error: str | None
     # Research agent (RLM): aggregated notes from the sub-agents
     research_notes: str
+    # Tools agent (MCP) and analysis agent (Python sandbox)
+    tool_results: list[ToolResult]
+    also_search: bool  # the tools agent wants document search as well
     # Response agent
     answer: str
