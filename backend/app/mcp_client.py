@@ -20,6 +20,7 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends
+from langsmith import traceable
 from pydantic import BaseModel
 
 from app import config
@@ -27,6 +28,7 @@ from app.auth import User
 from app.errors import AppError, MCPUnavailableError, ToolTimeoutError
 from app.rate_limit import rate_limited
 from app.rbac import Permission
+from app.tracing import redact, request_metadata
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +131,7 @@ def _unwrap(exc: BaseException) -> BaseException:
     return exc
 
 
+@traceable(name="mcp.list_tools", run_type="tool")
 async def list_tools() -> list[ToolInfo]:
     tools = await _call("list_tools")
     return [
@@ -137,6 +140,7 @@ async def list_tools() -> list[ToolInfo]:
     ]
 
 
+@traceable(name="mcp.call_tool", run_type="tool", process_inputs=redact, process_outputs=redact)
 async def call_tool(name: str, arguments: dict | None = None) -> Any:
     return await _call("call_tool", name, arguments)
 
@@ -149,7 +153,7 @@ router = APIRouter(prefix="/mcp", tags=["enterprise data (MCP)"])
 @router.get("/tools", response_model=list[ToolInfo])
 async def tools_endpoint(user: User = Depends(rate_limited(Permission.MCP))) -> list[ToolInfo]:
     """Tools offered by the MCP enterprise-data server."""
-    return await list_tools()
+    return await list_tools(langsmith_extra=request_metadata(user))
 
 
 @router.post("/tools/{name}")
@@ -159,4 +163,5 @@ async def call_tool_endpoint(
     user: User = Depends(rate_limited(Permission.MCP)),
 ) -> dict:
     """Call one MCP tool with JSON arguments, e.g. POST /mcp/tools/get_service {"name": "payment-switch"}."""
-    return {"tool": name, "result": await call_tool(name, arguments)}
+    extra = {**request_metadata(user, tool=name), "name": f"mcp.{name}"}
+    return {"tool": name, "result": await call_tool(name, arguments, langsmith_extra=extra)}

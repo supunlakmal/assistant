@@ -19,9 +19,12 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from langsmith import traceable
+
 from app import config
 from app.chunking import Chunk
 from app.errors import VectorStoreUnavailableError
+from app.tracing import without
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +75,14 @@ def _batches(items: Sequence, size: int) -> Iterator[Sequence]:
         yield items[i:i + size]
 
 
+def _embedding_summary(out: tuple) -> dict:
+    dense, sparse = out
+    return {"count": len(dense), "dense_dim": len(dense[0]) if dense else 0,
+            "sparse_terms": [len(s["indices"]) for s in sparse][:10]}
+
+
+@traceable(name="embed", run_type="embedding", process_inputs=without("pc"),
+           process_outputs=_embedding_summary)
 def embed(pc, texts: Sequence[str], input_type: str) -> tuple[list[list[float]], list[dict]]:
     """Dense and sparse embeddings for `texts`. input_type is "passage" when
     indexing and "query" when searching."""

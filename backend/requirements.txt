@@ -6,3 +6,4 @@ pinecone>=7.0
 mcp>=1.9,<2
 pandas>=2.0
 numpy>=1.26
+langsmith>=0.3

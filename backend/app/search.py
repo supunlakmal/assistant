@@ -22,6 +22,7 @@ from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from langsmith import traceable
 from pydantic import BaseModel, Field, field_validator
 
 from app import config, vector_store
@@ -30,6 +31,7 @@ from app.documents import DOCUMENT_TYPES
 from app.errors import VectorStoreUnavailableError
 from app.rate_limit import rate_limited
 from app.rbac import ROLE_ACCESS_LEVELS, Permission, Role
+from app.tracing import redact, request_metadata, without
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +160,16 @@ def _list_namespaces(index) -> list[str]:
     return _namespaces[1]
 
 
+def _matches_summary(matches: list[Any]) -> dict:
+    return {"matches": [{"id": m["id"], "score": round(float(m["score"]), 4)} for m in matches]}
+
+
+@traceable(
+    name="pinecone_query",
+    run_type="retriever",
+    process_inputs=without("index", "dense", "sparse"),
+    process_outputs=_matches_summary,
+)
 def _query_namespace(index, namespace: str, dense, sparse, top_k: int, flt: dict) -> list[Any]:
     with vector_store.pinecone_errors("query"):
         resp = index.query(
@@ -188,6 +200,25 @@ async def _search(role: Role, req: SearchRequest) -> list[SearchResult]:
     return merge_matches(per_namespace, req.top_k)
 
 
+def _trace_search_output(resp: SearchResponse) -> dict:
+    """Results in LangSmith's document format, so the retriever view renders them."""
+    return redact({
+        "access_levels": resp.access_levels,
+        "documents": [
+            {"type": "Document", "page_content": r.text,
+             "metadata": {"chunk_id": r.chunk_id, "score": r.score, "access_level": r.access_level,
+                          "source_path": r.source_path}}
+            for r in resp.results
+        ],
+    })
+
+
+@traceable(
+    name="knowledge_search",
+    run_type="retriever",
+    process_inputs=lambda inputs: redact({"role": inputs["role"], **inputs["req"].model_dump(mode="json")}),
+    process_outputs=_trace_search_output,
+)
 async def search(role: Role, req: SearchRequest) -> SearchResponse:
     """Run a search for a user with `role`. Raises VectorStoreUnavailableError on
     any Pinecone failure or when it takes longer than SEARCH_TIMEOUT_SECONDS."""
@@ -228,4 +259,4 @@ async def search_endpoint(
 ) -> SearchResponse:
     """Hybrid (dense + keyword) search over the knowledge base. Results are limited
     to the access levels the caller's role may see."""
-    return await search(user.role, body)
+    return await search(user.role, body, langsmith_extra=request_metadata(user))

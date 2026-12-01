@@ -19,6 +19,7 @@ from app.documents import load_documents
 from app.rate_limit import rate_limited
 from app.rbac import ROLE_ACCESS_LEVELS, Permission, Role
 from app.sandbox import run_analysis
+from app.tracing import request_metadata
 
 INCIDENT_COLUMNS = {
     "incident_id": "Incident id, e.g. INC-2026-017",
@@ -102,4 +103,7 @@ async def run(body: RunRequest, user: User = Depends(rate_limited(Permission.ANA
 
     Rejected code → 400 with the reason; too slow → 504. An error raised by the
     snippet itself is returned as `ok: false` with the message and line."""
-    return RunResponse(**await run_analysis(body.code, datasets_for(user.role)))
+    response = await run_analysis(
+        body.code, datasets_for(user.role), langsmith_extra=request_metadata(user)
+    )
+    return RunResponse(**response)

@@ -193,3 +193,27 @@ The code is treated as untrusted (later it will be written by an LLM):
 An error raised by the snippet itself is returned as `{"ok": false, "error": ...}`
 so an agent can fix its code and retry. Known limit: no memory cap on Windows; in
 Docker, the container memory limit covers it.
+
+## Tracing (LangSmith)
+
+Set in `.env`: `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`
+(default `meridian-assistant`) and, for a **service key**, `LANGSMITH_WORKSPACE_ID`
+(without it every call returns 403). EU accounts also set `LANGSMITH_ENDPOINT`.
+
+Every API call to a tool becomes one trace (`app/tracing.py`):
+
+| Trace | Children |
+|---|---|
+| `knowledge_search` (retriever) | `embed`, one `pinecone_query` per department namespace |
+| `mcp.<tool>` (tool), e.g. `mcp.who_is_on_call` | — |
+| `python_analysis` (tool) | — |
+
+- Metadata on each trace: `request_id` (same as the `X-Request-ID` header, the
+  `ref:` in the UI and the logs) and `user_role`, plus a `role:<role>` tag. Filter
+  by `request_id` in LangSmith to find the trace for a user's error report.
+- Privacy: card-like numbers and email addresses are masked, long strings are
+  truncated, the analysis datasets are recorded as row counts only, and the user's
+  email is never sent.
+- Failures are recorded on the trace (e.g. an MCP tool rejecting input).
+- Tracing never breaks a request: if LangSmith is unreachable the SDK logs a
+  warning. Tests turn it off (`tests/conftest.py`).

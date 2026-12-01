@@ -34,8 +34,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+from langsmith import traceable
+
 from app import config
 from app.errors import AppError, ToolTimeoutError
+from app.tracing import redact
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +139,14 @@ def _run_process(payload: bytes, timeout: float) -> dict:
     return json.loads(proc.stdout)
 
 
+def _trace_analysis_inputs(inputs: dict) -> dict:
+    """The code, plus dataset sizes only (the rows themselves stay out of the trace)."""
+    return {"code": redact(inputs["code"]),
+            "datasets": {k: f"{len(v)} rows" for k, v in inputs["datasets"].items()}}
+
+
+@traceable(name="python_analysis", run_type="tool",
+           process_inputs=_trace_analysis_inputs, process_outputs=redact)
 async def run_analysis(code: str, datasets: dict[str, list[dict[str, Any]]]) -> dict:
     """Check and run `code` with `datasets` as DataFrames. Returns the runner's
     response: {"ok", "result", "stdout", "error"}. A runtime error in the snippet
