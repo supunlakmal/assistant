@@ -57,7 +57,7 @@ def test_feedback_is_recorded(client):
     done = done_event(client, headers)
     r = client.post("/chat/feedback", headers=headers, json={
         "run_id": done["run_id"], "feedback_token": done["feedback_token"], "score": 0,
-        "comment": "  wrong runbook, ask jane@meridianbank.example  "})
+        "comment": "  wrong runbook, ask jane@mahawelibank.example  "})
     assert r.status_code == 202 and r.json() == {"status": "recorded", "score": 0}
     [(run_id, fid, score, comment)] = client.sent
     assert run_id == done["run_id"] and score == 0

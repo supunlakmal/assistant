@@ -197,7 +197,7 @@ Docker, the container memory limit covers it.
 ## Tracing (LangSmith)
 
 Set in `.env`: `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`
-(default `meridian-assistant`) and, for a **service key**, `LANGSMITH_WORKSPACE_ID`
+(default `mahaweli-assistant`) and, for a **service key**, `LANGSMITH_WORKSPACE_ID`
 (without it every call returns 403). EU accounts also set `LANGSMITH_ENDPOINT`.
 
 Every API call to a tool becomes one trace (`app/tracing.py`):

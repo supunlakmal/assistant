@@ -1,4 +1,4 @@
-# Meridian Assistant: all three services with one command.
+# Mahaweli Assistant: all three services with one command.
 #
 #   docker compose up --build        then open http://localhost:8501
 #

@@ -9,7 +9,7 @@ created_date: 2025-08-20
 # ARCH-002: Mobile banking platform architecture
 
 ## Overview
-The Meridian mobile app (iOS and Android) talks only to **mobile-api**, a backend-for-frontend service. mobile-api calls internal services through the integration hub and never connects to databases directly.
+The Mahaweli mobile app (iOS and Android) talks only to **mobile-api**, a backend-for-frontend service. mobile-api calls internal services through the integration hub and never connects to databases directly.
 
 ## Authentication
 - Customers authenticate with the bank's identity provider using OpenID Connect, with device binding and biometric unlock.

@@ -1,12 +1,12 @@
 ---
 doc_id: SPEC-003
-title: Meridian Rewards credit card - product specification
+title: Mahaweli Rewards credit card - product specification
 document_type: product_spec
 department: cards
 access_level: internal
 created_date: 2026-03-02
 ---
-# SPEC-003: Meridian Rewards credit card
+# SPEC-003: Mahaweli Rewards credit card
 
 Product manager: Priya Rajapakse. Planned launch: Q1 2027.
 

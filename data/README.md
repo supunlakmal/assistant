@@ -1,4 +1,4 @@
-# Mock knowledge base: Meridian Commercial Bank
+# Mock knowledge base: Mahaweli Bank (MWB)
 
 Fictional internal documents for a fictional bank, written for this project.
 Any resemblance to real organisations, people or incidents is coincidental. The

@@ -1,4 +1,4 @@
-# Meridian Assistant
+# Mahaweli Assistant
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
 [![tests](https://github.com/supunlakmal/assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/supunlakmal/assistant/actions/workflows/tests.yml)
@@ -15,7 +15,7 @@
 
 Try it in Google Colab with nothing to install ([how](#or-try-it-in-google-colab-nothing-to-install)).
 
-An enterprise AI assistant for the fictional **Meridian Commercial Bank**. Employees ask
+An enterprise AI assistant for the fictional **Mahaweli Bank (MWB)**. Employees ask
 questions about the bank's incidents, runbooks, architecture, policies and products.
 A LangGraph multi-agent system then:
 - searches a Pinecone hybrid index;
@@ -265,7 +265,7 @@ Log in as the **analyst** unless noted. Open the 🤖 activity panel to watch th
 | 10b | Click 👎 under an answer, add a comment, send | Feedback appears on that trace in LangSmith (Feedback tab, `user_score` = 0) |
 | 11 | Send many messages quickly | Rate limit: 429 with `Retry-After`, shown in the UI |
 
-Afterwards, open the **LangSmith** project (`meridian-assistant` by default) to see one
+Afterwards, open the **LangSmith** project (`mahaweli-assistant` by default) to see one
 trace per message, with each agent, LLM call, search and tool call nested inside it.
 
 ---

@@ -128,7 +128,7 @@ if not messages:
             st.session_state.pending_question = example
             st.rerun()
 
-question = st.chat_input("Ask Meridian Assistant…") or st.session_state.pop("pending_question", None)
+question = st.chat_input("Ask Mahaweli Assistant…") or st.session_state.pop("pending_question", None)
 
 # --- new question -------------------------------------------------------------------
 

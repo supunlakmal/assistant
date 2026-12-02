@@ -1,4 +1,4 @@
-"""MCP server exposing Meridian Bank enterprise data (mock) over streamable HTTP.
+"""MCP server exposing Mahaweli Bank enterprise data (mock) over streamable HTTP.
 
 Run (from mcp_server/):
     python server.py                       # http://127.0.0.1:8100/mcp
@@ -34,9 +34,9 @@ ALLOWED_HOSTS = [h.strip() for h in os.getenv(
 log = logging.getLogger("mcp_server")
 
 mcp = FastMCP(
-    "meridian-enterprise-data",
+    "mwb-enterprise-data",
     instructions=(
-        "Read-only enterprise data for Meridian Commercial Bank: employees, on-call "
+        "Read-only enterprise data for Mahaweli Bank: employees, on-call "
         "rotas, services and their live status, incident and problem tickets."
     ),
     stateless_http=True,  # no per-client session state; any replica can serve a call

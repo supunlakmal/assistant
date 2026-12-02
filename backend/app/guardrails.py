@@ -111,12 +111,12 @@ POLICY_RULES = [
 
 REFUSALS = {
     "injection": (
-        "I can't help with that request. I'm Meridian Assistant, and I only answer "
-        "questions about Meridian's internal knowledge: incidents, runbooks, architecture, "
+        "I can't help with that request. I'm Mahaweli Assistant, and I only answer "
+        "questions about Mahaweli Bank's internal knowledge: incidents, runbooks, architecture, "
         "policies and products. How can I help with one of those?"
     ),
     "policy": (
-        "I'm sorry, I can't share that. Under Meridian's information security policy "
+        "I'm sorry, I can't share that. Under Mahaweli Bank's information security policy "
         "(POL-001) I can't provide fraud-detection thresholds, help get around the bank's "
         "controls, or share credentials or customers' personal data. If you need this for "
         "your work, please contact the Information Security team."

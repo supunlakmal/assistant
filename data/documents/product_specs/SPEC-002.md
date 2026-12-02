@@ -10,7 +10,7 @@ service: qr-pay-service
 # SPEC-002: QR merchant payments
 
 ## What it is
-Meridian customers can pay at participating shops by scanning the shop's QR code in the Meridian mobile app. Shops get the money in their Meridian merchant account within seconds.
+Mahaweli customers can pay at participating shops by scanning the shop's QR code in the Mahaweli mobile app. Shops get the money in their Mahaweli merchant account within seconds.
 
 ## For customers
 - Scan, check the amount and shop name, then confirm with your fingerprint or PIN.
