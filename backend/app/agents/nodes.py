@@ -18,6 +18,13 @@ Failures degrade instead of crashing the chat where that is safe:
 - query rewriting fails     -> search with the original question
 - search fails              -> the answer says search is unavailable, no guessing
 - response LLM fails        -> the error propagates; the API sends a safe error event
+
+Design patterns:
+- Routing (supervisor): an LLM classifies the question and picks the path.
+- RAG with multi-query retrieval: the question is rewritten into up to 3
+  search queries, run in parallel (asyncio.gather), then the response agent
+  answers from the retrieved passages with citations.
+- Graceful degradation: failures fall back to a safe default (see above).
 """
 import asyncio
 import functools

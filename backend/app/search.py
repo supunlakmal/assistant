@@ -14,6 +14,12 @@ How one search works:
 
 The Pinecone SDK is synchronous, so its calls run in worker threads
 (asyncio.to_thread) to keep the event loop free, under an overall timeout.
+
+Design patterns:
+- RAG retrieval with hybrid search (dense + sparse, weighted by alpha).
+- Scatter-gather: all namespaces are queried in parallel and merged by score.
+- Security in the data layer: the access filter is part of the query itself.
+- Adapter: a sync SDK is wrapped for async code (asyncio.to_thread + timeout).
 """
 import asyncio
 import logging

@@ -21,6 +21,11 @@ Docker the container memory limit covers this.
 
 The snippet sees the datasets as pandas DataFrames, plus `pd` and `np`, and
 returns its answer by assigning to a variable named `result`.
+
+Design patterns:
+- Code as a tool: the LLM writes code, this module runs it safely.
+- Defence in depth: static check, separate process, restricted runtime, limits.
+- Bulkhead: an asyncio.Semaphore caps how many sandboxes run at once.
 """
 import ast
 import asyncio

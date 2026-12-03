@@ -19,6 +19,10 @@ Guardrails for the two answer-level risks in the spec:
 The result appears in the activity panel ("Validation results") and the log. As the
 last node, it also reports the memory update (the checkpointer saves the turn when
 the graph finishes).
+
+Design patterns:
+- Evaluator / validation: the answer is checked after it is written. Rule-based
+  (no LLM call), so it is fast, free and deterministic.
 """
 import logging
 import re

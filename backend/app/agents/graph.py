@@ -21,6 +21,12 @@ restart. Tests and scripts that never call it get an in-memory one.
 
 The research agent implements the RLM pattern (app/agents/research.py).
 The tools (MCP) and analysis (Python sandbox) agents are in app/agents/tool_agents.py.
+
+Design patterns:
+- Workflow graph: the steps and paths are fixed in code; the LLM only chooses
+  between known paths, which keeps runs predictable, testable and traceable.
+- Routing: conditional edges send each question to one specialist agent.
+- Evaluator: every path ends in the validate node.
 """
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph

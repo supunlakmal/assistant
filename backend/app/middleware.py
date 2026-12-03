@@ -2,6 +2,10 @@
 
 Written as plain ASGI middleware rather than Starlette's BaseHTTPMiddleware,
 which runs the app in a separate task and buffers streaming responses (SSE).
+
+Design patterns:
+- Middleware (chain of responsibility): every request passes through here
+  before and after the route, for the request id, logging and 500 handling.
 """
 import logging
 import re

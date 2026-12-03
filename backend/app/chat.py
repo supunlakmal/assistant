@@ -18,6 +18,11 @@ where the user key is derived on the server from the authenticated user, so a
 user can only ever reach their own conversations: the same id sent by someone
 else points to a different, empty thread. The user key is a hash, so no email
 address ends up in the checkpoint store or in LangSmith metadata.
+
+Design patterns:
+- Streaming: progress and answer tokens are sent as Server-Sent Events.
+- Dependency injection: auth, RBAC and the rate limit are added by
+  `Depends(rate_limited(Permission.CHAT))` on the route.
 """
 import hashlib
 import json

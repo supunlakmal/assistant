@@ -10,6 +10,11 @@ The rating is attached to the chat's trace as feedback `user_score` (1 = 👍, 0
 with an optional comment, so in LangSmith you can filter the 👎 answers and open
 their traces to see why (route, retrieved passages, tool calls). Re-rating the same
 answer updates the earlier score instead of adding another one.
+
+Design patterns:
+- Feedback loop: user ratings are attached to traces to improve answer quality.
+- Cached singleton: `@lru_cache(maxsize=1)` creates the LangSmith client once.
+- Signed token (HMAC): stateless proof that the answer belongs to the user.
 """
 import asyncio
 import hashlib

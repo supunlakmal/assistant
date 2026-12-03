@@ -15,6 +15,13 @@ question is still answered as well as that role allows.
 Tool output is treated like a retrieved document: it is scanned for injected
 instructions and passed to the response agent as data. Failures (MCP down, tool
 timeout, invalid arguments, quota) become a sentence in the answer, not a crash.
+
+Design patterns:
+- Tool use: the LLM chooses a tool and its arguments; code checks and runs it.
+- Code as a tool: the analysis agent writes pandas code, the sandbox runs it,
+  because LLMs are unreliable at arithmetic.
+- Parallelization: independent tool calls run at the same time (asyncio.gather).
+- Permission check before action: RBAC is enforced in code, not by the prompt.
 """
 import asyncio
 import json

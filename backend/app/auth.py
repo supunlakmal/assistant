@@ -1,4 +1,10 @@
-"""Authentication (stateless JWT) and permission checks for API routes."""
+"""Authentication (stateless JWT) and permission checks for API routes.
+
+Design patterns:
+- Dependency injection: routes declare `Depends(current_user)` or
+  `Depends(require_permission(...))` (like guards in NestJS).
+- Factory function: `require_permission` builds one dependency per permission.
+"""
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable

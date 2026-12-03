@@ -9,6 +9,11 @@ documents). It is saved per conversation by the LangGraph checkpointer and grows
 through the `add_messages` reducer; every other field is reset at the start of
 each turn by the API, so nothing from the previous turn's retrieval leaks into
 the next one.
+
+Design patterns:
+- Shared state: every node reads from and writes to one typed state object
+  (similar to a Redux store); `add_messages` is the reducer for memory.
+- Short-term memory: the checkpointer saves `messages` per conversation.
 """
 from typing import Annotated, Literal, TypedDict
 

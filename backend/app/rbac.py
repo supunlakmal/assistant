@@ -4,6 +4,10 @@ This module is pure data + lookups (no FastAPI), so the API layer and the
 agent/tool layer can share one source of truth. Every tool call must be
 checked with `has_permission` using the role of the *authenticated user*,
 never a role the LLM or the request body claims.
+
+Design patterns:
+- Policy as data: roles and permissions are plain lookup tables, one source of
+  truth shared by the API layer and the agent / tool layer.
 """
 from enum import Enum
 

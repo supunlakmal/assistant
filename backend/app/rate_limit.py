@@ -8,6 +8,11 @@ to `capacity`) while capping the long-run rate at `refill_rate`.
 Trade-off: buckets live in process memory. That is correct for a single uvicorn
 worker; with several workers or replicas each would keep its own buckets, so a
 shared store (e.g. Redis) would be needed.
+
+Design patterns:
+- Token bucket: allows short bursts, caps the long-run rate.
+- Dependency injection + factory: `rate_limited(permission)` builds a
+  dependency that checks the permission and then takes a token.
 """
 import logging
 import math

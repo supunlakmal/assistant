@@ -12,6 +12,10 @@ the shared error types, so users get safe messages and the details go to the log
 RBAC: the routes require the `mcp` permission, checked from the authenticated
 user before any call is made. The chat's tools agent (app/agents/tool_agents.py)
 checks the same permission before it calls `call_tool`.
+
+Design patterns:
+- Adapter: MCP sessions are wrapped behind simple async functions.
+- Exception translation: MCP failures become the app's safe error types.
 """
 import asyncio
 import json

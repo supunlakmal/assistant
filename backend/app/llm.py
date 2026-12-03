@@ -21,6 +21,14 @@ Free-tier protection, in the order it applies to one call:
 
 Every call is traced in LangSmith automatically (LangChain integration) and
 logged as `llm_call` with model, tier, attempts, duration and token usage.
+
+Design patterns:
+- Adapter / facade: the rest of the code calls this module, not Gemini, so
+  changing the LLM provider means changing one file.
+- Token bucket: client-side pacing per model.
+- Retry with exponential backoff and jitter.
+- Cooldown (similar to a circuit breaker): a model out of quota is skipped.
+- Fallback: the other model tier is tried when one cannot answer.
 """
 import asyncio
 import logging

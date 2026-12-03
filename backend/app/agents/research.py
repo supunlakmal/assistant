@@ -32,6 +32,13 @@ smaller LLM calls work through, and their results are combined recursively:
 Every step is reported to the activity panel and traced in LangSmith (each
 sub-agent and aggregation call is its own run). Failures degrade: a failed
 batch is reported as unread instead of stopping the research.
+
+Design patterns:
+- Orchestrator-workers: a planner splits the task, sub-agents do the parts.
+- Plan-and-execute: the plan (including a Python search plan) is made first.
+- Parallelization: sub-agents run on batches at the same time (asyncio.gather).
+- Map-reduce / tree aggregation: findings are merged in groups, then the
+  merged results are merged again, until one report remains.
 """
 import asyncio
 import logging

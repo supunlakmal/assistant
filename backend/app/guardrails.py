@@ -19,6 +19,10 @@ Three places use them:
 3. Output guard (`redact_output`, `StreamRedactor`): card numbers, API keys and
    tokens, and fragments of the system prompts are removed from answers, also
    while they stream.
+
+Design patterns:
+- Guardrails: checks before the LLM (input) and after it (output).
+- Defence in depth: one layer among several (RBAC, data-as-data, prompts).
 """
 import re
 import unicodedata

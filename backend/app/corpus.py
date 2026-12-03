@@ -4,6 +4,10 @@ Search returns chunks, which is right for a focused question. Research questions
 ("all payment outages last year") need every matching document in full, so the
 research agent enumerates documents by metadata here and reads them whole. The
 same access rule as search applies: a role only ever sees its allowed levels.
+
+Design patterns:
+- Cached singleton: `@lru_cache(maxsize=1)` loads the documents once.
+- Same access rule as search: filtering by role happens in the data layer.
 """
 from datetime import date
 from functools import lru_cache
