@@ -1,4 +1,5 @@
-"""Unit tests for the Pinecone layer. No network: Pinecone is faked or not called."""
+"""Unit tests for the vector store layer. No database and no model download:
+both are faked or not called. Real-database tests: test_pgvector_integration.py."""
 from datetime import date
 
 import pytest
@@ -24,69 +25,73 @@ def make_chunk(department="payments"):
     return chunk_document(doc)[0]
 
 
-def test_build_record_shape():
+def test_build_row_shape():
     chunk = make_chunk()
-    sparse = {"indices": [1, 2], "values": [0.5, 0.7]}
-    record = vector_store.build_record(chunk, [0.1, 0.2], sparse)
+    row = vector_store.build_row(chunk, [0.1, 0.2])
 
-    assert record["id"] == "INC-2026-099#root-cause-0"
-    assert record["values"] == [0.1, 0.2]
-    assert record["sparse_values"] == sparse
-    md = record["metadata"]
-    assert md["text"] == chunk.text
-    assert md["created_date"] == "2026-08-22"
-    assert md["created_date_num"] == 20260822
-    assert md["access_level"] == "confidential"
-    assert md["severity"] == "SEV2"
-    assert md["section"] == "Root cause"
+    assert row["chunk_id"] == "INC-2026-099#root-cause-0"
+    assert row["embedding"] == [0.1, 0.2]
+    assert row["text"] == chunk.text
+    assert row["created_date"] == "2026-08-22"
+    assert row["access_level"] == "confidential"
+    assert row["section"] == "Root cause"
+    # Fields without their own column go to the JSONB `extra` column.
+    assert row["extra"]["severity"] == "SEV2"
+    assert "access_level" not in row["extra"]
 
 
-def test_records_are_grouped_by_department_namespace():
-    groups = vector_store.group_by_namespace([make_chunk("payments"), make_chunk("cards")])
+def test_rows_are_grouped_by_department():
+    groups = vector_store.group_by_department([make_chunk("payments"), make_chunk("cards")])
     assert set(groups) == {"payments", "cards"}
 
 
-def test_missing_api_key_is_a_vector_store_error(monkeypatch):
-    monkeypatch.setattr(config, "PINECONE_API_KEY", None)
-    with pytest.raises(VectorStoreUnavailableError) as info:
-        vector_store.get_client()
-    assert "PINECONE_API_KEY" in info.value.internal_detail
-    assert info.value.status_code == 503
+def test_schema_uses_configured_dimension_and_indexes():
+    statements = " ".join(vector_store.schema_sql(384))
+    assert "vector(384)" in statements
+    assert "USING hnsw (embedding vector_cosine_ops)" in statements
+    assert "USING gin (tsv)" in statements
+    assert "setweight(to_tsvector('english', doc_id), 'A')" in statements
 
 
-def test_sdk_errors_become_vector_store_errors():
+def test_database_errors_become_vector_store_errors():
     with pytest.raises(VectorStoreUnavailableError) as info:
-        with vector_store.pinecone_errors("upsert"):
+        with vector_store.db_errors("ingest"):
             raise ConnectionError("network down")
-    assert "upsert" in info.value.internal_detail
+    assert "ingest" in info.value.internal_detail
+    assert info.value.status_code == 503
     assert "network down" not in info.value.public_message  # nothing internal leaks
 
 
-class FakeInference:
+def test_unreachable_database_is_a_vector_store_error(monkeypatch):
+    monkeypatch.setattr(vector_store, "_pool", None)
+    monkeypatch.setattr(config, "POSTGRES_HOST", "127.0.0.1")
+    monkeypatch.setattr(config, "POSTGRES_PORT", 1)  # nothing listens there
+    monkeypatch.setattr(config, "POSTGRES_CONNECT_TIMEOUT", 1)
+    with pytest.raises(VectorStoreUnavailableError):
+        vector_store.get_pool()
+    assert vector_store._pool is None  # a failed open is not cached
+
+
+class FakeModel:
     def __init__(self):
         self.calls = []
 
-    def embed(self, model, inputs, parameters):
-        self.calls.append((model, len(inputs), parameters["input_type"]))
+    def query_embed(self, texts):
+        self.calls.append(("query", len(texts)))
+        return [[1.0, 0.0] for _ in texts]
 
-        class Result:
-            pass
-
-        r = Result()
-        if model == config.PINECONE_SPARSE_MODEL:
-            r.data = [{"sparse_indices": [i], "sparse_values": [1.0]} for i, _ in enumerate(inputs)]
-        else:
-            r.data = [{"values": [float(i)]} for i, _ in enumerate(inputs)]
-        return r
+    def passage_embed(self, texts):
+        self.calls.append(("passage", len(texts)))
+        return [[0.0, 1.0] for _ in texts]
 
 
-def test_embed_batches_and_returns_both_vectors():
-    class FakePC:
-        inference = FakeInference()
+def test_embed_batches_and_uses_the_right_mode(monkeypatch):
+    model = FakeModel()
+    monkeypatch.setattr(vector_store, "_model", lambda: model)
 
-    pc = FakePC()
-    dense, sparse = vector_store.embed(pc, [f"t{i}" for i in range(100)], "passage")
-    assert len(dense) == len(sparse) == 100
-    # 100 inputs -> 2 batches (96 + 4), each embedded densely and sparsely.
-    assert [n for _, n, _ in pc.inference.calls] == [96, 96, 4, 4]
-    assert all(kind == "passage" for _, _, kind in pc.inference.calls)
+    vectors = vector_store.embed([f"t{i}" for i in range(100)], "passage")
+    assert len(vectors) == 100 and vectors[0] == [0.0, 1.0]
+    assert model.calls == [("passage", 64), ("passage", 36)]
+
+    assert vector_store.embed(["q"], "query") == [[1.0, 0.0]]
+    assert model.calls[-1] == ("query", 1)

@@ -4,7 +4,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import config
+from app import config, vector_store
 from app.agents.graph import use_checkpointer
 from app.analytics import router as analytics_router
 from app.auth import router as auth_router
@@ -25,13 +25,17 @@ setup_logging(LOG_LEVEL, LOG_FORMAT)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Open the SQLite conversation memory for the lifetime of the server."""
+    """Open the SQLite conversation memory for the lifetime of the server; close the
+    vector-store connection pool (opened on the first search) on shutdown."""
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     config.MEMORY_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     async with AsyncSqliteSaver.from_conn_string(str(config.MEMORY_DB_PATH)) as saver:
         use_checkpointer(saver)
-        yield
+        try:
+            yield
+        finally:
+            vector_store.close_pool()
 
 
 app = FastAPI(title="Assistant API", lifespan=lifespan)

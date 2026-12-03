@@ -28,19 +28,30 @@ DOCUMENTS_DIR = Path(
     os.getenv("DOCUMENTS_DIR", Path(__file__).resolve().parents[2] / "data" / "documents")
 )
 
-# Pinecone vector store. The key is optional at import time so the API and tests
-# run without it; code that needs Pinecone raises a clear error instead.
-PINECONE_API_KEY = os.getenv("PINECONE_API_KEY") or None
-PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "bank-knowledge")
-PINECONE_CLOUD = os.getenv("PINECONE_CLOUD", "aws")
-PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1")
-PINECONE_DENSE_MODEL = os.getenv("PINECONE_DENSE_MODEL", "llama-text-embed-v2")
-PINECONE_SPARSE_MODEL = os.getenv("PINECONE_SPARSE_MODEL", "pinecone-sparse-english-v0")
-PINECONE_DENSE_DIMENSION = int(os.getenv("PINECONE_DENSE_DIMENSION", "1024"))
+# Vector store: PostgreSQL with the pgvector extension (docker compose service `db`).
+# The defaults match docker-compose.yml for local development; set POSTGRES_PASSWORD
+# to something else for any shared deployment. Nothing connects at import time, so
+# the API and tests start without a database.
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "127.0.0.1")
+POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
+POSTGRES_DB = os.getenv("POSTGRES_DB", "assistant")
+POSTGRES_USER = os.getenv("POSTGRES_USER", "assistant")
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "assistant")
+POSTGRES_POOL_SIZE = int(os.getenv("POSTGRES_POOL_SIZE", "5"))
+POSTGRES_CONNECT_TIMEOUT = float(os.getenv("POSTGRES_CONNECT_TIMEOUT", "5"))
 
-# Knowledge search: default dense/sparse balance (1 = meaning only, 0 = keywords
-# only) and the time budget for one search before it fails with a 503.
+# Embedding model, run locally by fastembed (downloaded once, then cached).
+# Changing the model usually changes the dimension: then drop the `chunks` table
+# and run scripts/ingest.py again.
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+EMBEDDING_DIMENSION = int(os.getenv("EMBEDDING_DIMENSION", "384"))
+EMBEDDING_CACHE_DIR = os.getenv("EMBEDDING_CACHE_DIR") or None
+
+# Knowledge search: default balance between meaning and keywords (1 = meaning
+# only, 0 = keywords only), how many candidates each side returns before they
+# are merged, and the time budget for one search before it fails with a 503.
 SEARCH_DEFAULT_ALPHA = float(os.getenv("SEARCH_DEFAULT_ALPHA", "0.7"))
+SEARCH_CANDIDATES = int(os.getenv("SEARCH_CANDIDATES", "30"))
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "10"))
 
 # MCP enterprise-data server. The token is a shared secret with mcp_server/.env.

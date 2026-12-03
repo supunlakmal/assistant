@@ -1,13 +1,37 @@
-# Mahaweli Assistant: all three services with one command.
+# Mahaweli Assistant: all four services with one command.
 #
 #   docker compose up --build        then open http://localhost:8501
 #
+# On its first start the backend loads the documents into the database
+# (scripts/ingest.py --if-empty); later starts skip that. To reload after
+# editing documents: docker compose exec backend python scripts/ingest.py
+#
 # Secrets come from the same files as the local setup (never baked into images):
-#   backend/.env      (JWT_SECRET, PINECONE_API_KEY, GOOGLE_API_KEY, LANGSMITH_*, MCP_API_TOKEN)
+#   backend/.env      (JWT_SECRET, GOOGLE_API_KEY, LANGSMITH_*, MCP_API_TOKEN)
 #   mcp_server/.env   (MCP_API_TOKEN, the same value)
 # The settings under `environment:` override those files for the container network.
+# The database password defaults to a local-only value; set POSTGRES_PASSWORD in
+# your shell (or a root .env file) for anything shared.
 
 services:
+  db:
+    # PostgreSQL 17 with the pgvector extension (vectors + keyword search + filters).
+    image: pgvector/pgvector:0.8.0-pg17
+    environment:
+      POSTGRES_DB: assistant
+      POSTGRES_USER: assistant
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-assistant}
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # the knowledge base survives restarts
+    ports:
+      - "127.0.0.1:5432:5432"   # local only: lets a backend run outside Docker use it
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assistant -d assistant"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   mcp:
     build: ./mcp_server
     env_file: mcp_server/.env
@@ -30,11 +54,15 @@ services:
     env_file: backend/.env
     environment:
       MCP_SERVER_URL: http://mcp:8100/mcp
+      POSTGRES_HOST: db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-assistant}
     volumes:
       - memory:/app/backend/data   # conversation memory survives restarts
     ports:
       - "127.0.0.1:8000:8000"      # API + Swagger UI at http://localhost:8000/docs
     depends_on:
+      db:
+        condition: service_healthy
       mcp:
         condition: service_started  # the backend degrades gracefully if MCP is down
     restart: unless-stopped
@@ -52,3 +80,4 @@ services:
 
 volumes:
   memory:
+  pgdata:

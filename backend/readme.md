@@ -107,26 +107,34 @@ python scripts/show_chunks.py               # summary: 32 documents -> 138 chunk
 python scripts/show_chunks.py RB-004        # full chunks + metadata for one document
 ```
 
-## Vector store (Pinecone)
+## Vector store (PostgreSQL + pgvector)
 
-Set `PINECONE_API_KEY` in `.env` (other `PINECONE_*` settings have defaults), then:
+Start the database from the repo root, then load the documents (from `backend/`):
 
 ```powershell
-python scripts/ingest.py --dry-run   # chunks per namespace, no Pinecone calls
-python scripts/ingest.py             # create the index if needed, upload, prune stale records
-python scripts/ingest.py --stats     # record counts per namespace
+docker compose up -d db              # PostgreSQL 17 + pgvector on 127.0.0.1:5432
+python scripts/ingest.py --dry-run   # chunks per department, no database or model
+python scripts/ingest.py             # create the table if needed, embed, upsert, prune stale rows
+python scripts/ingest.py --stats     # row counts per department
 ```
 
-- **One serverless index** (`bank-knowledge`, `dotproduct` metric) holds a dense
-  vector (`llama-text-embed-v2`, meaning) and a sparse vector
-  (`pinecone-sparse-english-v0`, keywords) for every chunk. Both are made by
-  Pinecone's hosted inference, so no other embedding key is needed.
-- **Namespaces = departments** (`payments`, `digital_banking`, `infrastructure`, ...).
-- **Metadata** = chunk metadata + `text` (for citations) + `created_date_num`
-  (`20260822`, because range filters like `$gte` need numbers).
-- **Re-runnable:** ids are stable chunk ids, so re-running overwrites; records no
-  longer produced (renamed section, deleted document) are deleted.
-- Any Pinecone failure becomes `VectorStoreUnavailableError` (503 with a safe message;
+The `POSTGRES_*` settings in `.env` default to the values in `docker-compose.yml`.
+
+- **One table, `chunks`**, one row per chunk, with two searchable forms of the text:
+  - `embedding vector(384)`: meaning, from `BAAI/bge-small-en-v1.5`, run **locally**
+    by fastembed (downloaded once, about 70 MB). No key, no quota, and documents
+    never leave the machine.
+  - `tsv tsvector`: words, for PostgreSQL full-text search. A generated column built
+    from the document id (highest weight) and the text, so it is always in sync.
+- **Indexes:** HNSW on `embedding` (cosine), GIN on `tsv`, B-tree on `access_level`,
+  `department`, `document_type`, `created_date`.
+- **Metadata** is stored as real columns, so filters are plain SQL; extra document
+  fields (severity, service, ...) go in a JSONB column.
+- **Re-runnable:** rows are keyed by stable chunk ids (`INSERT ... ON CONFLICT DO
+  UPDATE`), and rows no longer produced are deleted, all in one transaction.
+- Changing the embedding model usually changes the dimension: drop the table
+  (`DROP TABLE chunks`) and ingest again.
+- Any database failure becomes `VectorStoreUnavailableError` (503 with a safe message;
   details go to the log only).
 
 ## Knowledge search
@@ -138,16 +146,28 @@ python scripts/ingest.py --stats     # record counts per namespace
  "document_types": ["runbook"], "departments": ["payments"], "created_after": "2025-11-30"}
 ```
 
-- **Hybrid:** the query gets a dense and a sparse embedding, weighted
-  `dense * alpha`, `sparse * (1 - alpha)` (1 = meaning only, 0 = keywords only).
-- All department namespaces are queried in parallel and merged by score.
-- **Access by role**, always added to the Pinecone filter on the server
+- **Hybrid:** two queries run in parallel with the same filter: a vector query
+  (`ORDER BY embedding <=> :query_vector`) and a keyword query (full-text search,
+  words combined with OR, ranked by `ts_rank_cd`).
+- **Merged with weighted Reciprocal Rank Fusion:**
+  `alpha / (60 + rank_meaning) + (1 - alpha) / (60 + rank_keywords)`, scaled so 1.0
+  means first in both. RRF compares positions, not raw scores, so the two score scales
+  never need to match. `alpha` 1 = meaning only, 0 = keywords only.
+- **Named documents first:** if the question names a document id (`INC-2026-011`,
+  `RB-004`), its chunks are also looked up exactly (`doc_id = ANY(...)`, same access
+  filter) and placed first. Keyword search alone splits `INC-2026-011` into `inc`,
+  `2026`, `011`, which every 2026 incident shares.
+- **Access by role**, always part of the SQL `WHERE` clause, built on the server
   (`rbac.ROLE_ACCESS_LEVELS`): viewer sees `public` + `internal`; analyst and admin
-  also see `confidential`. The request can't change it.
+  also see `confidential`. The request can't change it, and every value is a bound
+  parameter, so nothing in a request can change the SQL.
 - Each result has `doc_id`, `section`, `title`, `source_path`, `score` and the chunk
   `text`, for citations.
-- Pinecone errors or a search slower than `SEARCH_TIMEOUT_SECONDS` → 503 with a
+- Database errors or a search slower than `SEARCH_TIMEOUT_SECONDS` → 503 with a
   safe message. Only the query length is logged, not its text.
+- **Tests:** `tests/test_search.py` uses a fake database; `tests/test_pgvector_integration.py`
+  runs against the real one (a separate `assistant_test` database) and is skipped if
+  none is running. CI runs it with a PostgreSQL service container.
 
 ## Enterprise data (MCP)
 
@@ -204,7 +224,7 @@ Every API call to a tool becomes one trace (`app/tracing.py`):
 
 | Trace | Children |
 |---|---|
-| `knowledge_search` (retriever) | `embed`, one `pinecone_query` per department namespace |
+| `knowledge_search` (retriever) | `embed`, `pgvector_meaning_search`, `postgres_keyword_search` |
 | `mcp.<tool>` (tool), e.g. `mcp.who_is_on_call` | — |
 | `python_analysis` (tool) | — |
 
@@ -279,7 +299,7 @@ message + `request_id`), `done` (always last).
   the original question; search down → the answer says so instead of guessing; LLM
   quota used up → `error` event with the friendly quota message.
 - **Tracing:** one LangSmith trace per message: `chat` → nodes → LLM calls and
-  `knowledge_search` → `embed` / `pinecone_query`.
+  `knowledge_search` → `embed` / `pgvector_meaning_search` / `postgres_keyword_search`.
 - **Conversation memory:** send the `conversation_id` from the `done` event with the
   next message. The graph's checkpointer (SQLite, `MEMORY_DB_PATH`, default
   `backend/data/memory.db`, gitignored) saves the conversation after every turn, so it
@@ -360,7 +380,7 @@ to the LLM as data, and prompts that forbid revealing sensitive information.
   behaviour (no LLM call when blocked, injected passages never reach the prompt).
 - Limits: rules catch known patterns, not every paraphrase. A determined attacker who
   gets past them still only reaches documents their role can see, because RBAC is
-  enforced in the Pinecone filter, not by the LLM.
+  enforced in the SQL filter, not by the LLM.
 
 ## Tools in chat (MCP + Python analysis)
 

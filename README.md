@@ -2,12 +2,12 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
 [![tests](https://github.com/supunlakmal/assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/supunlakmal/assistant/actions/workflows/tests.yml)
-![Tests](https://img.shields.io/badge/tests-289%20backend%20%2B%2017%20MCP-brightgreen)
+![Tests](https://img.shields.io/badge/tests-304%20backend%20%2B%2017%20MCP-brightgreen)
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C?logo=langchain&logoColor=white)
-![Pinecone](https://img.shields.io/badge/Pinecone-hybrid%20search-000000)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Gemini-3.5%20Flash-8E75B2?logo=googlegemini&logoColor=white)
 ![LangSmith](https://img.shields.io/badge/LangSmith-traced-1C3C3C?logo=langchain&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)
@@ -18,7 +18,7 @@ Try it in Google Colab with nothing to install ([how](#or-try-it-in-google-colab
 An enterprise AI assistant for the fictional **Mahaweli Bank (MWB)**. Employees ask
 questions about the bank's incidents, runbooks, architecture, policies and products.
 A LangGraph multi-agent system then:
-- searches a Pinecone hybrid index;
+- searches a hybrid (meaning + keyword) index in PostgreSQL with pgvector;
 - researches across many documents with the Recursive Language Model (RLM) pattern;
 - checks live operational data through an MCP server;
 - computes numbers with a sandboxed Python tool.
@@ -32,7 +32,8 @@ role-based access control and per-user rate limits apply throughout.
 | API + agents | [`backend/`](backend/readme.md) | FastAPI (async), LangGraph, LangChain, Gemini |
 | Enterprise data | [`mcp_server/`](mcp_server/readme.md) | MCP Python SDK (FastMCP, streamable HTTP) |
 | Knowledge base | [`data/`](data/README.md) | 32 mock bank documents (Markdown + metadata) |
-| External services | | Pinecone (vector DB + hosted embeddings), Google Gemini (LLM), LangSmith (tracing) |
+| Vector store | `docker-compose.yml` (`db`) | PostgreSQL 17 + pgvector, local embedding model (fastembed) |
+| External services | | Google Gemini (LLM), LangSmith (tracing) |
 
 ---
 
@@ -62,7 +63,7 @@ flowchart LR
         AN --> SB["Python sandbox<br/>subprocess, AST allowlist, timeout"]
     end
 
-    RE -- "hybrid query + role filter" --> PC[(Pinecone<br/>dense + sparse,<br/>namespace per department)]
+    RE -- "hybrid query + role filter" --> PC[(PostgreSQL + pgvector<br/>vectors + full-text,<br/>access-level filter in SQL)]
     RS --> PC
     TO -- "MCP · bearer token" --> MCP["MCP server<br/>employees, on-call,<br/>services, tickets"]
     G -- "LLM calls (paced, retried)" --> GM[Google Gemini<br/>3.5 Flash / Flash-Lite]
@@ -149,11 +150,17 @@ messages… the last 4 go to the agents as context") and at the end ("Saved this
 
 **You need:**
 - Python 3.10+;
-- free accounts with API keys for [Pinecone](https://www.pinecone.io),
-  [Google AI Studio](https://aistudio.google.com) (Gemini) and
-  [LangSmith](https://smith.langchain.com).
+- Docker (for the PostgreSQL + pgvector database);
+- free accounts with API keys for [Google AI Studio](https://aistudio.google.com) (Gemini)
+  and [LangSmith](https://smith.langchain.com).
+
+No vector-database account or embedding key is needed: the database runs in Docker and
+the embedding model runs locally (downloaded once, about 70 MB).
 
 ```powershell
+# 0. Database (any terminal, from the repo root)
+docker compose up -d db       # PostgreSQL + pgvector on 127.0.0.1:5432
+
 # 1. MCP server (terminal 1)
 cd mcp_server
 python -m venv .venv; .venv\Scripts\activate
@@ -165,10 +172,10 @@ python server.py              # http://127.0.0.1:8100/mcp
 cd backend
 python -m venv .venv; .venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env        # set JWT_SECRET, PINECONE_API_KEY, GOOGLE_API_KEY,
+copy .env.example .env        # set JWT_SECRET, GOOGLE_API_KEY,
                               # LANGSMITH_API_KEY (+ LANGSMITH_WORKSPACE_ID for a service key),
                               # MCP_API_TOKEN (same value as in mcp_server/.env)
-python scripts/ingest.py      # once: chunks data/documents and loads them into Pinecone
+python scripts/ingest.py      # once: chunks, embeds and stores data/documents in PostgreSQL
 uvicorn app.main:app --reload # http://127.0.0.1:8000/docs
 
 # 3. Frontend (terminal 3)
@@ -185,10 +192,10 @@ streamlit run app.py          # http://localhost:8501
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/supunlakmal/assistant/blob/main/notebooks/run_in_colab.ipynb)
 
 1. Open the notebook with the badge above.
-2. In the 🔑 **Secrets** panel, add `GOOGLE_API_KEY` and `PINECONE_API_KEY`, and optionally
+2. In the 🔑 **Secrets** panel, add `GOOGLE_API_KEY`, and optionally
    `LANGSMITH_API_KEY`. Turn on **Notebook access** for each one.
 3. Choose **Runtime → Run all**. The notebook installs the dependencies, loads the documents
-   into your Pinecone index and starts the three services. It then prints a temporary
+   into a local PostgreSQL + pgvector and starts the three services. It then prints a temporary
    `trycloudflare.com` link to the chat, with the demo logins.
 
 Limits:
@@ -200,7 +207,7 @@ Limits:
 ### Or run everything with Docker Compose
 
 Create `backend/.env` and `mcp_server/.env` from their `.env.example` files as above
-(and run `python scripts/ingest.py` once if the Pinecone index is empty), then:
+, then:
 
 ```powershell
 docker compose up --build      # first build takes a few minutes
@@ -208,11 +215,15 @@ docker compose up --build      # first build takes a few minutes
 
 Open http://localhost:8501 (API and Swagger at http://localhost:8000/docs).
 
-- Three containers: `mcp`, `backend`, `frontend`. Each runs as a non-root user.
+- Four containers: `db` (PostgreSQL + pgvector), `mcp`, `backend`, `frontend`.
+- On its first start the backend loads the documents into the database by itself
+  (about 15 s); later starts skip that. After editing documents:
+  `docker compose exec backend python scripts/ingest.py`.
 - Secrets are read from the `.env` files at start-up and never copied into the images.
 - The MCP server has **no published port**, so only the backend can reach it, over the
   internal network, with the bearer token. Ports are bound to `127.0.0.1` only.
-- Conversation memory is kept in a named volume (`memory`) and survives restarts.
+- Conversation memory (`memory`) and the knowledge base (`pgdata`) are kept in named
+  volumes and survive restarts. The embedding model is baked into the backend image.
 - The frontend waits for the backend's health check.
 - `docker compose stop mcp` shows the MCP failure handling;
   `docker compose down` stops everything (add `-v` to also delete the memory).
@@ -234,7 +245,7 @@ salted PBKDF2 password hashes are stored in code (`backend/app/users.py`).
 # from the repo root, with each folder's .venv activated
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest -q                  # 289 tests; LLM, search and MCP are faked, so no keys are needed
+python -m pytest -q                  # 304 tests; LLM, embeddings and MCP are faked (database tests need `docker compose up -d db`, else skipped)
 
 cd ..\mcp_server
 pip install -r requirements-dev.txt
@@ -278,7 +289,7 @@ trace per message, with each agent, LLM call, search and tool call nested inside
 | FastAPI async backend | `backend/app/main.py`, `chat.py` | All I/O is async; the sandbox runs in a thread and subprocess |
 | LangGraph multi-agent | `backend/app/agents/graph.py`, `nodes.py` | 8 nodes, conditional routing, custom stream events |
 | RLM pattern | `backend/app/agents/research.py` | Decompose, **Python search plan** in the sandbox, batch, parallel sub-agents, recursive aggregation |
-| Hybrid search on Pinecone | `backend/app/vector_store.py`, `search.py` | Dense `llama-text-embed-v2` + sparse `pinecone-sparse-english-v0`, `alpha` weighting, namespace per department, metadata filters (type, department, date, **access level**) |
+| Hybrid search (pgvector) | `backend/app/vector_store.py`, `search.py` | Meaning: local `bge-small-en-v1.5` embeddings, pgvector HNSW (cosine). Keywords: PostgreSQL full-text search (document ids weighted highest). Merged with weighted Reciprocal Rank Fusion (`alpha`). SQL filters on type, department, date and **access level** |
 | Chunking and attribution | `backend/app/chunking.py` | Section-aware chunks with a doc/section header; every answer cites `[DOC-ID › Section]` |
 | Conversational memory | `backend/app/chat.py`, `agents/graph.py` | LangGraph SQLite checkpointer per user and conversation, survives restarts; follow-up rewriting; history window and cap |
 | Tools: knowledge search | `backend/app/search.py` | Also `POST /search` and the Search page |
@@ -299,8 +310,8 @@ trace per message, with each agent, LLM call, search and tool call nested inside
 1. **Authentication:** JWT login. The role is read from the user store on every request.
 2. **RBAC:** permissions on every endpoint (403 before any work). Inside the graph,
    the agents check `mcp` and `analytics` again before calling a tool.
-3. **Data access:** the access level is a Pinecone metadata filter applied on the
-   server. A viewer's query can't return confidential chunks, whatever the prompt says.
+3. **Data access:** the access level is a SQL `WHERE` clause (with bound parameters)
+   added on the server to both the vector and the keyword query. A viewer's query can't return confidential chunks, whatever the prompt says.
    The research corpus and analysis dataset use the same rule.
 4. **Guardrails:** injection and policy rules on input; retrieved documents and tool
    output scanned for injected instructions; documents passed as data; answers redacted
@@ -319,8 +330,8 @@ trace per message, with each agent, LLM call, search and tool call nested inside
 |---|---|---|
 | Answers (response agent) | `gemini-3.5-flash` | Best quality available on the free tier; supports streaming |
 | Routing, planning, sub-agents, code | `gemini-3.5-flash-lite` | Fast (~1 s) and a higher free-tier rate limit; these are short, structured-output calls |
-| Dense embeddings | `llama-text-embed-v2` (Pinecone hosted, 1024-d) | Strong retrieval quality; no separate embedding provider or key |
-| Sparse (keyword) vectors | `pinecone-sparse-english-v0` | Learned sparse model, better than plain BM25 for exact terms such as `INC-2026-017` and `pg_stat_activity` |
+| Embeddings | `BAAI/bge-small-en-v1.5` (384-d, run locally by fastembed) | Small and fast on a CPU; documents and questions never leave the machine; no key or quota |
+| Keyword search | PostgreSQL full-text search (`tsvector`, `ts_rank_cd`) | Built into Postgres; catches exact terms such as `INC-2026-017` and `pg_stat_activity` |
 
 Gemini was chosen so the whole project runs on free tiers. On a new free key, Gemini 2.5
 models return 404 and Pro models have zero quota, so both tiers use the 3.5 Flash
@@ -332,6 +343,14 @@ model means changing one module (and `.env`).
 - **Free tier first.** The LLM layer paces calls per model (`GEMINI_*_RPM`), so research
   answers take about 45 s and others 10-20 s. With paid quotas, raising the RPM settings
   is enough to make them several times faster.
+- **pgvector instead of Pinecone.** The submitted version (tag `v1.0-submission`)
+  used Pinecone, as the assignment asked. It was later moved to PostgreSQL +
+  pgvector with a local embedding model. For a bank, documents then stay on its own
+  servers, the access filter is plain SQL (and could become Postgres row-level
+  security), and one database can later hold the vectors, conversation memory and
+  rate limits. The cost: hybrid search is built by hand (vector query + full-text
+  query + RRF), and scaling to hundreds of millions of vectors would need tuning
+  that a managed service does for you.
 - **Regex guardrails, not an LLM judge.** They are instant, deterministic, testable and
   use no quota, but catch known patterns rather than every paraphrase. RBAC is
   enforced in the data layer, so a bypass still can't reach documents above the
@@ -356,8 +375,10 @@ model means changing one module (and `.env`).
 
 - The Admin console page is a placeholder that shows the admin permission working
   (`/screens/admin`). It could show recent guardrail events and tool calls.
-- Retrieval searches every department namespace (about 13 s on the free tier).
-  Routing queries to likely departments would cut this.
+- The local embedding model is small (384-d). It sometimes ranks a related incident
+  above the matching runbook. A larger model (e.g. `bge-base-en-v1.5`) or a reranker
+  would help; an evaluation set should measure the difference first.
+- Keyword search uses PostgreSQL's built-in ranking, which is not true BM25.
 - Bonus items not yet built: human-in-the-loop approval, reranking, long-term
   memory. (Docker Compose and the feedback loop are done.)
 

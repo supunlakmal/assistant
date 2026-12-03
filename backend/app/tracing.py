@@ -8,7 +8,7 @@ How it is used:
 - Functions are wrapped with `langsmith.traceable`. Nested calls (also across
   `asyncio.to_thread` and `asyncio.gather`, which copy contextvars) become child
   runs, so one API request is one trace: e.g. knowledge_search -> embed ->
-  pinecone_query x 8. The LangGraph agents will nest under the same traces.
+  pgvector_meaning_search + postgres_keyword_search. The LangGraph agents will nest under the same traces.
 - Each top-level trace gets `request_metadata(user)`: the request id (same as
   the X-Request-ID header, the `ref:` shown in the UI and the logs) and the
   user's role. The email is not sent; the role is what matters for debugging RBAC.

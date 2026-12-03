@@ -1,5 +1,7 @@
 # Runs the backend and MCP server test suites on every push and pull request.
-# No API keys are needed: the LLM, Pinecone, MCP and LangSmith are faked in the tests.
+# No API keys are needed: the LLM, embedding model, MCP and LangSmith are faked in
+# the tests. A real PostgreSQL + pgvector runs as a service container, so the
+# database integration tests (access filter, keyword search, ingest) run for real.
 name: tests
 
 on:
@@ -17,6 +19,18 @@ jobs:
       fail-fast: false
       matrix:
         suite: [backend, mcp_server]
+    services:
+      db:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_DB: assistant
+          POSTGRES_USER: assistant
+          POSTGRES_PASSWORD: assistant   # throwaway CI database
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assistant -d assistant"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     defaults:
       run:
         working-directory: ${{ matrix.suite }}
@@ -24,6 +38,9 @@ jobs:
       # Only for signing test tokens; not a real secret.
       JWT_SECRET: ci-test-secret-not-used-anywhere-0123456789
       LANGSMITH_TRACING: "false"
+      POSTGRES_HOST: 127.0.0.1
+      # The database tests must run (not skip) in CI.
+      REQUIRE_DB_TESTS: ${{ matrix.suite == 'backend' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
